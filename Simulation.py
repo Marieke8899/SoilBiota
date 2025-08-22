@@ -2,7 +2,6 @@ import itertools
 import time
 import Grid
 import Organism
-import multiprocessing
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -77,23 +76,17 @@ class Simulation:
 
     def update(self):
         start = time.time()
-        grid_old = self.grid.copy()
-        manager = multiprocessing.Manager()
-        procs = []
-        new_concentrations = manager.dict()
+        grid_old = self.grid
+        new_concentrations = {}
 
         for loc in self.grid.grid.keys():
             # FORWARD EULER (U_{t+1} = U_t + k * f(U_t))
-            p = multiprocessing.Process(target=self.forward_euler,
-                                        args=(loc, grid_old, new_concentrations))
+            u_new = self.forward_euler(loc, grid_old)
             # # RK4
-            # p = multiprocessing.Process(target=self.RK4,
-            #                             args=(loc, grid_old, new_concentrations))
-            procs.append(p)
-            p.start()
+            # u_new = self.RK4(loc, grid_old)
 
-        for p in procs:
-            p.join()
+            new_concentrations[loc] = u_new
+
         for loc, u_new in new_concentrations.items():
             new_cell = self.grid.grid[loc]
             new_cell.update_cell(u_new)
@@ -102,16 +95,15 @@ class Simulation:
         # print(self.t, " took ", duration)
         self.t += 1
 
-    def forward_euler(self, loc, grid_old, new_concentrations):
+    def forward_euler(self, loc, grid_old):
         cell = grid_old.grid[loc]
         u_old = cell.get_all_concentrations()
         b = [i.birth_rate - i.death_rate for i in self.organisms]
         A = self.interaction_matrix
         u_new = u_old + self.step_size * self.pde(u_old, b, A, loc, grid_old)
-        new_concentrations[loc] = u_new
-        # return u_new
+        return u_new
 
-    def RK4(self, loc, grid_old, new_concentrations):
+    def RK4(self, loc, grid_old):
         cell = grid_old.grid[loc]
         u_old = cell.get_all_concentrations()
         b = [i.birth_rate - i.death_rate for i in self.organisms]
@@ -121,8 +113,7 @@ class Simulation:
         k3 = self.step_size * self.pde(u_old, b, A, loc, grid_old, (1 / 2) * k2)
         k4 = self.step_size * self.pde(u_old, b, A, loc, grid_old, k3)
         u_new = u_old + (1 / 6) * (k1 + 2 * k2 + 2 * k3 + k4)
-        new_concentrations[loc] = u_new
-        # return u_new
+        return u_new
 
     def pde(self, u, b, A, loc, grid_old, shift=0):
         # # NO HETEROGENEITY, N GROUPS
