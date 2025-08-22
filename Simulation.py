@@ -10,7 +10,8 @@ from sklearn.linear_model import LinearRegression
 
 class Simulation:
     def __init__(self, dim, organisms, gram_per_cell, interaction_matrix=None,
-                 init_conc="data", step_size=1/10, max_t=1000):
+                 init_conc="data", step_size=1/10, max_t=1000, model="simple_dispersion",
+                 solver="forward_euler"):
         self.org_names = organisms
         self.organisms = self.init_organisms()
         self.dim = dim
@@ -20,6 +21,8 @@ class Simulation:
         self.interaction_matrix = self.init_interaction_matrix(interaction_matrix)
         self.dispersal_rates = self.get_dispersal_rates()
         self.directions = self.init_directions()
+        self.model = model
+        self.solver = solver
         self.t = 0
         self.step_size = step_size
         self.max_t = max_t
@@ -76,31 +79,37 @@ class Simulation:
 
     def update(self):
         start = time.time()
-        grid_old = self.grid
-        new_concentrations = {}
 
-        for loc in self.grid.grid.keys():
-            # FORWARD EULER (U_{t+1} = U_t + k * f(U_t))
-            u_new = self.forward_euler(loc, grid_old)
-            # # RK4
-            # u_new = self.RK4(loc, grid_old)
+        u_old = self.grid.get_all_concentrations()  # shape: (n_species, n_x, n_y)
+        b = np.array([i.birth_rate - i.death_rate for i in self.organisms])
+        A = np.array(self.interaction_matrix)
 
-            new_concentrations[loc] = u_new
+        fu = self.pde(u_old, b, A)
+        if self.solver == "forward_euler":
+            u_new = self.forward_euler(u_old, fu)
+        elif self.solver == "RK4":
+            raise NotImplementedError("RK4 not implemented for the whole grid yet.")
 
-        for loc, u_new in new_concentrations.items():
-            new_cell = self.grid.grid[loc]
-            new_cell.update_cell(u_new)
-
+        self.grid.set_all_concentrations(u_new)
         duration = time.time() - start
-        # print(self.t, " took ", duration)
         self.t += 1
 
-    def forward_euler(self, loc, grid_old):
-        cell = grid_old.grid[loc]
-        u_old = cell.get_all_concentrations()
-        b = [i.birth_rate - i.death_rate for i in self.organisms]
-        A = self.interaction_matrix
-        u_new = u_old + self.step_size * self.pde(u_old, b, A, loc, grid_old)
+    def pde(self, u, b, A):
+        temp = b[:, None, None] + np.tensordot(A, u, axes=([1], [0]))
+        du = u * temp
+        if self.model == "simple_dispersion":
+            dispersal = np.zeros_like(u)
+            for axis in range(1, u.ndim):
+                dispersal_rates = np.array(self.dispersal_rates)
+                dispersal += dispersal_rates[:, None, None] * (
+                        np.roll(u, 1, axis=axis) + np.roll(u, -1,
+                                                           axis=axis) - 2 * u
+                )
+            du += dispersal
+        return du
+
+    def forward_euler(self, u_old, fu):
+        u_new = u_old + self.step_size * fu
         return u_new
 
     def RK4(self, loc, grid_old):
@@ -114,22 +123,6 @@ class Simulation:
         k4 = self.step_size * self.pde(u_old, b, A, loc, grid_old, k3)
         u_new = u_old + (1 / 6) * (k1 + 2 * k2 + 2 * k3 + k4)
         return u_new
-
-    def pde(self, u, b, A, loc, grid_old, shift=0):
-        # # NO HETEROGENEITY, N GROUPS
-        # u = np.array(u) + np.array(shift)
-        # result = np.multiply(u, (b + np.matmul(A, u)))
-
-        # PATCHES, TAKEUCHI MODEL WITH DISPERSAL, N GROUPS
-        u_old = u
-        u_shift = np.array(u) + np.array(shift)
-        result = np.multiply(u_shift, (b + np.matmul(A, u_shift)))
-        neighbors = self.get_neighbors(loc)
-        k = len(neighbors)
-        for q in neighbors:
-            cell = grid_old.grid[q]
-            result += (1/k) * np.multiply(self.dispersal_rates, np.array(cell.get_all_concentrations()) - np.array(u_old))
-        return result
 
     def get_neighbors(self, loc):
         neighbors = [tuple((loc[i] + d[i]) % self.dim[i] for i in range(self.n_dim))
@@ -152,8 +145,8 @@ class Simulation:
 
 orgs = ["A", "B"]
 interaction_matrix = [[0, 0.02], [-0.02, 0]]
-sim = Simulation(dim=[5,5], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=10, init_conc="data", max_t=1000)
+sim = Simulation(dim=[10,10], organisms=orgs, interaction_matrix=interaction_matrix,
+                 gram_per_cell=10, init_conc="data", max_t=5000)
 start = time.time()
 res = sim.run()
 end = time.time()
