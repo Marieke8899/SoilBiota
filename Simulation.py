@@ -33,7 +33,7 @@ class Simulation:
         elif interaction_matrix == "random":
             temp = np.random.uniform(low=-1, high=1, size=[n, n])
         elif interaction_matrix == "data":
-            temp = self.create_interaction_matrix(self.org_names)
+            temp = self.create_interaction_matrix()
         else:
             temp = np.ones([n, n])
         matrix = pd.DataFrame(data=temp, index=self.org_names, columns=self.org_names)
@@ -44,7 +44,7 @@ class Simulation:
         data = data[self.org_names]
         interaction_matrix = pd.DataFrame(index=self.org_names, columns=self.org_names)
         for org in self.organisms:
-            growth_rate = org.get_growth_rate()
+            growth_rate = org.growth_rate
             print(org.name, ": ", growth_rate)
             U = data.values
             b = -growth_rate * np.ones(len(data))
@@ -75,7 +75,7 @@ class Simulation:
         start = time.time()
 
         u = self.grid.get_all_concentrations()  # shape: (n_species, n_x, n_y)
-        b = np.array([i.birth_rate - i.death_rate for i in self.organisms])
+        b = np.array([i.growth_rate for i in self.organisms])
         A = np.array(self.interaction_matrix)
 
         if self.solver == "FE":
@@ -90,17 +90,28 @@ class Simulation:
 
     def pde(self, u, b, A, shift=0):
         u = u + shift
-        temp = b[:, None, None] + np.tensordot(A, u, axes=([1], [0]))
+        temp = b.reshape((len(b),) + (1,) * self.n_dim) + np.tensordot(A, u, axes=([1], [0]))
         du = u * temp
         if self.model == "simple_dispersion":
             dispersal = np.zeros_like(u)
             for axis in range(1, u.ndim):
                 dispersal_rates = np.array(self.dispersal_rates)
-                dispersal += dispersal_rates[:, None, None] * (
-                        np.roll(u, 1, axis=axis) + np.roll(u, -1,
-                                                           axis=axis) - 2 * u)
+                dispersal += (dispersal_rates.reshape(
+                    (len(dispersal_rates),) + (1,) * self.n_dim) *
+                              (np.roll(u, 1, axis=axis) +
+                               np.roll(u, -1, axis=axis) - 2 * u))
             du += dispersal
+        if self.model == "reaction_diffusion":
+            dispersal_rates = np.array(self.dispersal_rates)
+            du += (dispersal_rates.reshape((len(dispersal_rates),) + (1,) * self.n_dim) *
+                   self.reaction_diffusion_term(u))
         return du
+
+    def reaction_diffusion_term(self, u):
+        temp = np.zeros_like(u)
+        for d in range(len(self.dim)):
+            temp += (np.roll(u, 1, axis=d+1) + np.roll(u, -1, axis=d+1) - 2 * u)
+        return temp
 
     def forward_euler(self, u, fu):
         u_new = u + self.step_size * fu
@@ -131,7 +142,8 @@ class Simulation:
 orgs = ["A", "B"]
 interaction_matrix = [[0, 0.02], [-0.02, 0]]
 sim = Simulation(dim=[5,5], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=10, init_conc="data", max_t=10000, solver="RK4")
+                 gram_per_cell=10, init_conc="data", max_t=5000, solver="RK4",
+                 model="reaction_diffusion")
 start = time.time()
 res = sim.run()
 end = time.time()
