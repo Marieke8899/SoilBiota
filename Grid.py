@@ -47,6 +47,19 @@ class Grid:
             result[tuple(loc)] = self.get_cell(loc).concentrations.get(org)
         return result
 
+    def get_all_concentrations(self):
+        n_species = len(self.organisms)
+        arr = np.zeros((n_species, *self.dim))
+        for idx, org in enumerate(self.organisms):
+            for loc in np.ndindex(tuple(self.dim)):
+                arr[idx][loc] = self.grid[loc].concentrations.get(org, 0)
+        return arr
+
+    def set_all_concentrations(self, arr):
+        for idx, org in enumerate(self.organisms):
+            for loc in np.ndindex(tuple(self.dim)):
+                self.grid[loc].concentrations[org] = arr[idx][loc]
+
     def copy(self):
         return deepcopy(self)
 
