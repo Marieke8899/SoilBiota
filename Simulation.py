@@ -10,7 +10,8 @@ from sklearn.linear_model import LinearRegression
 
 class Simulation:
     def __init__(self, dim, organisms, gram_per_cell, interaction_matrix=None,
-                 init_conc="data", step_size=1/10, max_t=1000):
+                 init_conc="data", step_size=1/10, max_t=1000, model="simple_dispersion",
+                 solver="FE"):
         self.org_names = organisms
         self.organisms = self.init_organisms()
         self.dim = dim
@@ -19,7 +20,8 @@ class Simulation:
                               gram_per_cell=gram_per_cell, method_init_conc=init_conc)
         self.interaction_matrix = self.init_interaction_matrix(interaction_matrix)
         self.dispersal_rates = self.get_dispersal_rates()
-        self.directions = self.init_directions()
+        self.model = model
+        self.solver = solver
         self.t = 0
         self.step_size = step_size
         self.max_t = max_t
@@ -31,7 +33,7 @@ class Simulation:
         elif interaction_matrix == "random":
             temp = np.random.uniform(low=-1, high=1, size=[n, n])
         elif interaction_matrix == "data":
-            temp = self.create_interaction_matrix(self.org_names)
+            temp = self.create_interaction_matrix()
         else:
             temp = np.ones([n, n])
         matrix = pd.DataFrame(data=temp, index=self.org_names, columns=self.org_names)
@@ -42,7 +44,7 @@ class Simulation:
         data = data[self.org_names]
         interaction_matrix = pd.DataFrame(index=self.org_names, columns=self.org_names)
         for org in self.organisms:
-            growth_rate = org.get_growth_rate()
+            growth_rate = org.growth_rate
             print(org.name, ": ", growth_rate)
             U = data.values
             b = -growth_rate * np.ones(len(data))
@@ -63,11 +65,6 @@ class Simulation:
             orgs.append(temp)
         return orgs
 
-    def init_directions(self):
-        directions = list(itertools.product([0, 1, -1], repeat=self.n_dim))
-        directions.remove((0,) * self.n_dim)
-        return directions
-
     def get_dispersal_rates(self):
         disp_rates = []
         for g in self.organisms:
@@ -76,65 +73,57 @@ class Simulation:
 
     def update(self):
         start = time.time()
-        grid_old = self.grid
-        new_concentrations = {}
 
-        for loc in self.grid.grid.keys():
-            # FORWARD EULER (U_{t+1} = U_t + k * f(U_t))
-            u_new = self.forward_euler(loc, grid_old)
-            # # RK4
-            # u_new = self.RK4(loc, grid_old)
+        u = self.grid.get_all_concentrations()  # shape: (n_species, n_x, n_y)
+        b = np.array([i.growth_rate for i in self.organisms])
+        A = np.array(self.interaction_matrix)
 
-            new_concentrations[loc] = u_new
+        if self.solver == "FE":
+            fu = self.pde(u, b, A)
+            u_new = self.forward_euler(u, fu)
+        elif self.solver == "RK4":
+            u_new = self.RK4(u, A, b)
 
-        for loc, u_new in new_concentrations.items():
-            new_cell = self.grid.grid[loc]
-            new_cell.update_cell(u_new)
-
+        self.grid.set_all_concentrations(u_new)
         duration = time.time() - start
-        # print(self.t, " took ", duration)
         self.t += 1
 
-    def forward_euler(self, loc, grid_old):
-        cell = grid_old.grid[loc]
-        u_old = cell.get_all_concentrations()
-        b = [i.birth_rate - i.death_rate for i in self.organisms]
-        A = self.interaction_matrix
-        u_new = u_old + self.step_size * self.pde(u_old, b, A, loc, grid_old)
+    def pde(self, u, b, A, shift=0):
+        u = u + shift
+        temp = b.reshape((len(b),) + (1,) * self.n_dim) + np.tensordot(A, u, axes=([1], [0]))
+        du = u * temp
+        if self.model == "simple_dispersion":
+            dispersal = np.zeros_like(u)
+            for axis in range(1, u.ndim):
+                dispersal_rates = np.array(self.dispersal_rates)
+                dispersal += (dispersal_rates.reshape(
+                    (len(dispersal_rates),) + (1,) * self.n_dim) *
+                              (np.roll(u, 1, axis=axis) +
+                               np.roll(u, -1, axis=axis) - 2 * u))
+            du += dispersal
+        if self.model == "reaction_diffusion":
+            dispersal_rates = np.array(self.dispersal_rates)
+            du += (dispersal_rates.reshape((len(dispersal_rates),) + (1,) * self.n_dim) *
+                   self.reaction_diffusion_term(u))
+        return du
+
+    def reaction_diffusion_term(self, u):
+        temp = np.zeros_like(u)
+        for d in range(len(self.dim)):
+            temp += (np.roll(u, 1, axis=d+1) + np.roll(u, -1, axis=d+1) - 2 * u)
+        return temp
+
+    def forward_euler(self, u, fu):
+        u_new = u + self.step_size * fu
         return u_new
 
-    def RK4(self, loc, grid_old):
-        cell = grid_old.grid[loc]
-        u_old = cell.get_all_concentrations()
-        b = [i.birth_rate - i.death_rate for i in self.organisms]
-        A = self.interaction_matrix
-        k1 = self.step_size * self.pde(u_old, b, A, loc, grid_old)
-        k2 = self.step_size * self.pde(u_old, b, A, loc, grid_old, (1 / 2) * k1)
-        k3 = self.step_size * self.pde(u_old, b, A, loc, grid_old, (1 / 2) * k2)
-        k4 = self.step_size * self.pde(u_old, b, A, loc, grid_old, k3)
-        u_new = u_old + (1 / 6) * (k1 + 2 * k2 + 2 * k3 + k4)
+    def RK4(self, u, A, b):
+        k1 = self.step_size * self.pde(u, b, A)
+        k2 = self.step_size * self.pde(u, b, A, (1 / 2) * k1)
+        k3 = self.step_size * self.pde(u, b, A, (1 / 2) * k2)
+        k4 = self.step_size * self.pde(u, b, A, k3)
+        u_new = u + (1 / 6) * (k1 + 2 * k2 + 2 * k3 + k4)
         return u_new
-
-    def pde(self, u, b, A, loc, grid_old, shift=0):
-        # # NO HETEROGENEITY, N GROUPS
-        # u = np.array(u) + np.array(shift)
-        # result = np.multiply(u, (b + np.matmul(A, u)))
-
-        # PATCHES, TAKEUCHI MODEL WITH DISPERSAL, N GROUPS
-        u_old = u
-        u_shift = np.array(u) + np.array(shift)
-        result = np.multiply(u_shift, (b + np.matmul(A, u_shift)))
-        neighbors = self.get_neighbors(loc)
-        k = len(neighbors)
-        for q in neighbors:
-            cell = grid_old.grid[q]
-            result += (1/k) * np.multiply(self.dispersal_rates, np.array(cell.get_all_concentrations()) - np.array(u_old))
-        return result
-
-    def get_neighbors(self, loc):
-        neighbors = [tuple((loc[i] + d[i]) % self.dim[i] for i in range(self.n_dim))
-                     for d in self.directions]
-        return neighbors
 
     def get_interaction_coef(self, i, j):
         return self.interaction_matrix[i][j]
@@ -153,7 +142,8 @@ class Simulation:
 orgs = ["A", "B"]
 interaction_matrix = [[0, 0.02], [-0.02, 0]]
 sim = Simulation(dim=[5,5], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=10, init_conc="data", max_t=1000)
+                 gram_per_cell=10, init_conc="data", max_t=5000, solver="RK4",
+                 model="reaction_diffusion")
 start = time.time()
 res = sim.run()
 end = time.time()
@@ -182,21 +172,4 @@ plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
 plt.grid(True)
 plt.tight_layout()
 plt.show()
-
-# k = 1/10000
-# t_max = 10000
-# conc = np.zeros([t_max, 2])
-# conc[0] = [sim.grid.get_cell((0,0)).concentrations.get(orgs[0]),
-#            sim.grid.get_cell((0,0)).concentrations.get(orgs[1])]
-# for t in range(1, t_max):
-#     sim.update(step_size=k)
-#     conc[t] = [sim.grid.get_cell((0,0)).concentrations.get(orgs[0]),
-#                sim.grid.get_cell((0,0)).concentrations.get(orgs[1])]
-#
-# concentrations = pd.DataFrame(conc, columns=orgs)
-# print(concentrations)
-#
-# concentrations.plot()
-# plt.show()
-
 
