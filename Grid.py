@@ -40,7 +40,10 @@ class Grid:
                         # # INITIAL CONCENTRATION = MEAN
                         # concentrations[org] = avg
                         # INITIAL CONCENTRATION WITH ERROR
-                        concentrations[org] = np.random.normal(avg, sd)
+                        temp = np.random.normal(avg, sd)
+                        if temp < 0:
+                            temp = 0
+                        concentrations[org] = temp
                     except KeyError:
                         print(org, " is not in the data!")
                         concentrations[org] = np.random.uniform(low=0, high=1000)
