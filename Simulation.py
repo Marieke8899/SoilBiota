@@ -17,12 +17,14 @@ class Simulation:
                  init_conc="data", step_size=1/10, max_t=1000, model="simple_dispersion",
                  solver="FE"):
         self.org_names = organisms
-        self.organisms = self.init_organisms()
+        self.organisms = self.init_organisms(gram_per_cell)
         self.dim = dim
         self.n_dim = len(dim)
+        self.grid_size = self.get_grid_size(gram_per_cell)
         self.grid = Grid.Grid(dim=self.dim, organisms=organisms,
                               gram_per_cell=gram_per_cell, method_init_conc=init_conc)
-        self.interaction_matrix = self.init_interaction_matrix(interaction_matrix)
+        self.interaction_matrix = self.init_interaction_matrix(interaction_matrix,
+                                                               gram_per_cell)
         self.dispersal_rates = self.get_dispersal_rates()
         self.model = model
         self.solver = solver
@@ -30,7 +32,7 @@ class Simulation:
         self.step_size = step_size
         self.max_t = max_t
 
-    def init_interaction_matrix(self, interaction_matrix):
+    def init_interaction_matrix(self, interaction_matrix, gram_per_cell):
         """
         if interacion matrix is given, set self.interaction_matrix to it.
         if interaction_matrix == "random", create a random interaction matrix.
@@ -49,7 +51,8 @@ class Simulation:
             temp = self.get_interaction_matrix()
         else:
             temp = np.ones([n, n])
-        matrix = pd.DataFrame(data=temp, index=self.org_names, columns=self.org_names)
+        matrix = (pd.DataFrame(data=temp, index=self.org_names, columns=self.org_names)
+                  / gram_per_cell)
         return matrix
 
     def get_interaction_matrix(self):
@@ -72,7 +75,7 @@ class Simulation:
             interaction_matrix.loc[org.name] = model.coef_
         return interaction_matrix
 
-    def init_organisms(self):
+    def init_organisms(self, gram_per_cell):
         """
         initializes the organisms based on data in data/orgs_per_gram.csv.
         :return: the list of Organism instances.
@@ -80,13 +83,24 @@ class Simulation:
         orgs = []
         data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
         for org in self.org_names:
-            dispersal_rate = data.loc[org]["disp_rate"]
+            dispersal_range = data.loc[org]["disp_range"]
+            dispersal_rate = self.get_dispersal_rate(dispersal_range)
             birth_rate = data.loc[org]["birth_rate"]
             death_rate = data.loc[org]["death_rate"]
             temp = Organism.Organism(name=org, dispersal_rate=dispersal_rate,
                                      birth_rate=birth_rate, death_rate=death_rate)
             orgs.append(temp)
         return orgs
+
+    def get_dispersal_rate(self, disp_range):
+        disp_range_mean = [r / 2 for r in disp_range]
+        disp_rate = [(5 / self.grid_size ) * (r ** 2) / (2 * self.n_dim * self.step_size)
+                     for r in disp_range_mean]
+        return disp_rate
+
+    def get_grid_size(self, gram_per_cell):
+        del_x = gram_per_cell ** (1 / 3)
+        return del_x
 
     def get_dispersal_rates(self):
         """
@@ -121,7 +135,7 @@ class Simulation:
 
     def pde(self, u, b, A, shift=0):
         """
-        Calculates the LHS (du/dt) of the PDE.
+        Calculates du/dt of the PDE.
         du/dt = u * (b + A * u) + dispersal_term, where dispersal_term depends on the
         model.
         :param u: a matrix of (dim + 1) dimensions. The first dimension is the species,
@@ -163,6 +177,8 @@ class Simulation:
         temp = np.zeros_like(u)
         for d in range(len(self.dim)):
             temp += (np.roll(u, 1, axis=d+1) + np.roll(u, -1, axis=d+1) - 2 * u)
+        temp = temp / self.grid_size
+        # TODO: DIVIDE BY DELTA X^2?
         return temp
 
     def forward_euler(self, u, fu):
@@ -212,34 +228,36 @@ class Simulation:
         return result
 
 
-# orgs = ["A", "B"]
+orgs = ["prey", "predator"]
 # interaction_matrix = [[0, 0.02], [-0.02, 0]]
-# sim = Simulation(dim=[20,20], organisms=orgs, interaction_matrix=interaction_matrix,
-#                  gram_per_cell=10, init_conc="data", max_t=10000, solver="RK4",
-#                  model="reaction_diffusion")
+interaction_matrix = [[0, -1],[ 0.3, 0]]
+
+sim = Simulation(dim=[1,1], organisms=orgs, interaction_matrix=interaction_matrix,
+                 gram_per_cell=1, init_conc="data", max_t=1000, solver="RK4",
+                 model="reaction_diffusion", step_size=0.1)
 
 # orgs = ["A", "B", "SOM"]
 # interaction_matrix = [[-0.01, 0.02, -0.01],
 #                       [-0.02, -0.01, 0.02],
 #                       [0.01, -0.02, -0.01]]
 # sim = Simulation(dim=[20,20], organisms=orgs, interaction_matrix=interaction_matrix,
-#                  gram_per_cell=10, init_conc="data", max_t=10000, solver="RK4",
+#                  gram_per_cell=10, init_conc="data", max_t=5000, solver="RK4",
 #                  model="reaction_diffusion", step_size=0.01)
 
-orgs = ["nematodes_root", "mites_omni", "nematodes_omni", "SOM"]
-a = 3/10
-b = 5/10
-c = 1/20
-d = 1/100
-e = 1/100
-f = 1/100
-interaction_matrix = [[-0.01, -b, -c, a],
-                      [b, -0.001, 0, -d],
-                      [c, 0, -0.02, -f],
-                      [e-a, d, f, -0.0003]]
-sim = Simulation(dim=[100,100], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=10, init_conc="data", max_t=1000, solver="RK4",
-                 model="reaction_diffusion", step_size=0.01)
+# orgs = ["nematodes_root", "mites_omni", "nematodes_omni", "SOM"]
+# a = 3/10
+# b = 5/10
+# c = 1/20
+# d = 1/100
+# e = 1/100
+# f = 1/100
+# interaction_matrix = [[-0.01, -b, -c, a],
+#                       [b, -0.001, 0, -d],
+#                       [c, 0, -0.02, -f],
+#                       [e-a, d, f, -0.0003]]
+# sim = Simulation(dim=[100,100], organisms=orgs, interaction_matrix=interaction_matrix,
+#                  gram_per_cell=10, init_conc="data", max_t=1000, solver="RK4",
+#                  model="reaction_diffusion", step_size=0.01)
 
 start = time.time()
 res = sim.run()
@@ -249,8 +267,10 @@ res = sim.run()
 #         print("Warnings during simulation")
 end = time.time()
 print("time:", end - start)
+res.to_csv("results.csv")
 # print(res)
 
+# PLOT AVERAGES
 species_to_plot = res.columns
 
 plt.figure(figsize=(10, 6))
@@ -271,78 +291,80 @@ plt.grid(True)
 plt.tight_layout()
 plt.show()
 
-# n = len(res[orgs[0]][0])
-# m = len(res[orgs[0]][0][0])
-#
-# # Species to plot — set to ['A', 'B'] for both, or ['A'] / ['B'] for one
-# species_to_plot = res.columns
-#
-# plt.figure(figsize=(10, 6))
-#
-# for sp in species_to_plot:
-#     data = res[sp]
-#     for i in range(n):
-#         for j in range(m):
-#             values = [timepoint[i][j] for timepoint in data]
-#             plt.plot(res.index, values, label=f"{sp} [{i},{j}]")
-#
-# plt.xlabel('t')
-# plt.ylabel('Population')
-# plt.title(f"Population over time for species {', '.join(species_to_plot)}")
-# plt.legend().remove()
-# plt.grid(True)
-# plt.tight_layout()
-# plt.show()
 
-matplotlib.use("TkAgg")
-# assume res['A'] and res['B'] are lists of n x m arrays (one per time step)
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.widgets import Slider
+# PLOT SPECIES AT ALL LOCATIONS
+n = len(res[orgs[0]][0])
+m = len(res[orgs[0]][0][0])
 
-# number of time steps
-n_steps = len(res)
+# Species to plot — set to ['A', 'B'] for both, or ['A'] / ['B'] for one
+species_to_plot = res.columns
 
-# get species names automatically from DataFrame columns
-species = res.columns
+plt.figure(figsize=(10, 6))
 
-# compute global min/max for each species
-species_minmax = {
-    sp: (np.min([np.min(grid) for grid in res[sp]]),
-         np.max([np.max(grid) for grid in res[sp]]))
-    for sp in species
-}
+for sp in species_to_plot:
+    data = res[sp]
+    for i in range(n):
+        for j in range(m):
+            values = [timepoint[i][j] for timepoint in data]
+            plt.plot(res.index, values, label=f"{sp} [{i},{j}]")
 
-# initial time step
-t0 = 0
-
-# figure and axes (one subplot per species)
-fig, axes = plt.subplots(1, len(species), figsize=(6*len(species), 5))
-if len(species) == 1:  # if only one species, make axes iterable
-    axes = [axes]
-plt.subplots_adjust(bottom=0.2)
-
-# store imshow handles so we can update them later
-ims = []
-for ax, sp in zip(axes, species):
-    vmin, vmax = species_minmax[sp]
-    im = ax.imshow(res[sp][t0], cmap="viridis", vmin=vmin, vmax=vmax)
-    ax.set_title(f"Species {sp} at t={t0}")
-    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    ims.append(im)
-
-# slider axis (x, y, width, height)
-ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
-time_slider = Slider(ax_slider, 'Time', 0, n_steps-1, valinit=t0, valstep=1)
-
-# update function
-def update(t):
-    t = int(t)
-    for im, ax, sp in zip(ims, axes, species):
-        im.set_data(res[sp][t])
-        ax.set_title(f"Species {sp} at t={t}")
-    fig.canvas.draw_idle()
-
-time_slider.on_changed(update)
-
+plt.xlabel('t')
+plt.ylabel('Population')
+plt.title(f"Population over time for species {', '.join(species_to_plot)}")
+plt.legend()
+plt.grid(True)
+plt.tight_layout()
 plt.show()
+
+
+
+# matplotlib.use("TkAgg")
+# # assume res['A'] and res['B'] are lists of n x m arrays (one per time step)
+# from matplotlib.widgets import Slider
+#
+# # number of time steps
+# n_steps = len(res)
+#
+# # get species names automatically from DataFrame columns
+# species = res.columns
+#
+# # compute global min/max for each species
+# species_minmax = {
+#     sp: (np.min([np.min(grid) for grid in res[sp]]),
+#          np.max([np.max(grid) for grid in res[sp]]))
+#     for sp in species
+# }
+#
+# # initial time step
+# t0 = 0
+#
+# # figure and axes (one subplot per species)
+# fig, axes = plt.subplots(1, len(species), figsize=(6*len(species), 5))
+# if len(species) == 1:  # if only one species, make axes iterable
+#     axes = [axes]
+# plt.subplots_adjust(bottom=0.2)
+#
+# # store imshow handles so we can update them later
+# ims = []
+# for ax, sp in zip(axes, species):
+#     vmin, vmax = species_minmax[sp]
+#     im = ax.imshow(res[sp][t0], cmap="viridis", vmin=vmin, vmax=vmax)
+#     ax.set_title(f"Species {sp} at t={t0}")
+#     plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+#     ims.append(im)
+#
+# # slider axis (x, y, width, height)
+# ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
+# time_slider = Slider(ax_slider, 'Time', 0, n_steps-1, valinit=t0, valstep=1)
+#
+# # update function
+# def update(t):
+#     t = int(t)
+#     for im, ax, sp in zip(ims, axes, species):
+#         im.set_data(res[sp][t])
+#         ax.set_title(f"Species {sp} at t={t}")
+#     fig.canvas.draw_idle()
+#
+# time_slider.on_changed(update)
+#
+# plt.show()
