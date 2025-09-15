@@ -2,18 +2,26 @@ import numpy as np
 import pandas as pd
 import Cell
 from copy import deepcopy
+from sklearn.datasets import make_blobs
 
 
 class Grid:
-    def __init__(self, dim, organisms, gram_per_cell, method_init_conc):
+    def __init__(self, dim, organisms, gram_per_cell, method_init_conc, spread_conc):
         self.dim = dim
-        self.t = 0
         self.organisms = organisms
         self.gram_per_cell = gram_per_cell
-        self.grid = {}
-        self.init_cells(method_init_conc)
+        self.grid = self.init_grid()
+        self.init_cells(method_init_conc, spread_conc)
 
-    def init_cells(self, method_init_conc):
+    def init_grid(self):
+        grid = {}
+        for loc in np.ndindex(tuple(self.dim)):
+            conc = {org: 0 for org in self.organisms}
+            cell = Cell.Cell(list(loc), concentrations=conc)
+            grid[loc] = cell
+        return grid
+
+    def init_cells(self, method_init_conc, spread_conc):
         """
         TODO: the for loop over location can be replaced by just sampling a matrix.
         initializes the cells in the grid. The initial concentrations are determined
@@ -28,27 +36,68 @@ class Grid:
             data = self.gram_per_cell * data
         else:
             data = None
-        for loc in np.ndindex(tuple(self.dim)):
-            if method_init_conc == "data":
-                concentrations = {}
-                # concentrations = pd.DataFrame(0, columns=["concentration"],
-                #                               index=self.organisms)
-                for org in self.organisms:
-                    try:
-                        avg = data.loc[org]['mean']
-                        sd = data.loc[org].sd
-                        # # INITIAL CONCENTRATION = MEAN
-                        # concentrations[org] = avg
-                        # INITIAL CONCENTRATION WITH ERROR
-                        temp = np.random.normal(avg, sd)
-                        if temp < 0:
-                            temp = 0
-                        concentrations[org] = temp
-                    except KeyError:
-                        print(org, " is not in the data!")
-                        concentrations[org] = np.random.uniform(low=0, high=1000)
-            cell = Cell.Cell(list(loc), concentrations=concentrations)
-            self.grid[loc] = cell
+
+        concentrations = {}
+        for org in self.organisms:
+            try:
+                avg = data.loc[org]['mean']
+                sd = data.loc[org].sd
+            except KeyError:
+                print(org, " is not in the data!")
+                exit()
+
+            # INITIAL CONCENTRATION WITH ERROR
+            if spread_conc == "random":
+                conc_org = np.random.normal(avg, sd, size=self.dim)
+                conc_org[conc_org < 0] = 0
+
+            # HALF OF GRID WITH 0, OTHER HALF WITH 2 X AVG
+            elif spread_conc == "split":
+                conc_org = np.zeros(self.dim)
+                conc_org[self.dim[0] // 2:, ...] = 2 * avg
+
+            # BLOBS
+            # TODO: figure out values for sd and size of clusters
+            elif spread_conc == "clusters":
+                total_n = avg * np.prod(self.dim)
+                n_per_cluster = []
+                centers = []
+                low_per_cluster = np.ceil(total_n / 1000)
+                high_per_cluster = np.floor(total_n / 500)
+                while total_n > 0:
+                    low = min(total_n, low_per_cluster)
+                    high = min(total_n, high_per_cluster)
+                    if low < high:
+                        cluster_n = np.random.randint(low=low, high=high)
+                    else:
+                        cluster_n = int(low)
+                    n_per_cluster.append(cluster_n)
+                    center = [np.random.randint(0, d) for d in self.dim]
+                    centers.append(center)
+                    total_n -= cluster_n
+
+                def calc_sd(x):
+                    return -0.000013574 * (x ** 2) + 0.0180034 * x + 0.920899
+
+                sd_per_cluster = [calc_sd(x) for x in n_per_cluster]
+
+                X, y = make_blobs(n_samples=n_per_cluster, n_features=self.dim,
+                                      centers=centers, cluster_std=sd_per_cluster)
+                X = np.rint(X).astype(int)
+                X = np.mod(X, self.dim)
+
+                conc_org = np.zeros(self.dim)
+                for loc in X:
+                    conc_org[loc[0], loc[1]] += 1
+
+            concentrations[org] = conc_org
+
+        all_conc = np.zeros((len(self.organisms), *self.dim))
+        for idx, org in enumerate(self.organisms):
+            all_conc[idx] = concentrations[org]
+
+        self.set_all_concentrations(all_conc)
+
 
     def get_cell(self, loc):
         """
