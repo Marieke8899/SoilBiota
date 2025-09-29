@@ -10,6 +10,8 @@ import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression
 from matplotlib.widgets import Slider
 import matplotlib
+import math
+from tqdm import tqdm
 
 
 class Simulation:
@@ -95,8 +97,6 @@ class Simulation:
 
     def calc_dispersal_rate(self, disp_range):
         disp_range_mean = disp_range / 2
-        # disp_rate = ((5 / self.grid_size) * (disp_range_mean ** 2) /
-        #              (2 * self.n_dim * self.step_size))
         disp_rate = ((5 / self.grid_size) * (disp_range_mean ** 2) /
                      (2 * self.n_dim))
         return disp_rate
@@ -131,6 +131,9 @@ class Simulation:
             u_new = self.forward_euler(u, fu)
         elif self.solver == "RK4":
             u_new = self.RK4(u, A, b)
+
+        # TODO: IS THIS OKAY TO DO?
+        u_new[u_new < 0] = 0
 
         self.grid.set_all_concentrations(u_new)
         duration = time.time() - start
@@ -221,63 +224,69 @@ class Simulation:
         :return: the dataframe containing the concentrations at each time step.
         """
         result = pd.DataFrame(index=range(self.max_t + 1), columns=self.org_names, dtype=object)
+        result_avg = pd.DataFrame(index=range(self.max_t + 1), columns=self.org_names)
         grids = [self.grid.get_concentrations_grid(org) for org in self.org_names]
         result.iloc[self.t] = grids
-        while self.t < self.max_t:
+        result_avg.iloc[self.t] = [np.mean(grid) for grid in grids]
+
+        pbar = tqdm(total=self.max_t)
+        while self.t < self.max_t and not np.isnan(self.grid.get_all_concentrations()).any():
             self.update()
+            pbar.update(1)
             grids = [self.grid.get_concentrations_grid(org) for org in self.org_names]
             result.iloc[self.t] = grids
-        return result
+            result_avg.iloc[self.t] = [np.mean(grid) for grid in grids]
+        pbar.close()
+        if np.isnan(self.grid.get_all_concentrations()).any():
+            print("Simulation ended early because population blew up, at t =", self.t)
+        return result, result_avg, self.t
 
 
-orgs = ["prey", "predator"]
-interaction_matrix = [[0, -1],[ 0.3, 0]]
-sim = Simulation(dim=[100, 100], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=1, init_conc="data", max_t=10000, solver="RK4",
-                 model="reaction_diffusion", step_size=0.1, spread_conc="clusters")
+# orgs = ["prey", "predator"]
+# interaction_matrix = [[0, -1],
+#                       [ 0.3, 0]]
+# sim = Simulation(dim=[50, 50], organisms=orgs, interaction_matrix=interaction_matrix,
+#                  gram_per_cell=1, init_conc="data", max_t=500, solver="RK4",
+#                  model="reaction_diffusion", step_size=0.1, spread_conc="clusters")
 
-# orgs = ["prey", "predator", "C"]
-# interaction_matrix = [[0, -1, -0.7],
-#                       [0.3, 0, -2],
-#                       [0.2, 0.3, 0]]
-# sim = Simulation(dim=[100, 100], organisms=orgs, interaction_matrix=interaction_matrix,
-#                  gram_per_cell=1, init_conc="data", max_t=1000, solver="RK4",
-#                  model="reaction_diffusion", step_size=0.1)
 
-# orgs = ["prey", "predator", "C", "nematodes_root"]
-# interaction_matrix = [[0, -1, -0.7, 0],
-#                       [0.3, 0, -2, -0.5],
-#                       [0.2,-0.1,0,0.3],
-#                       [0.2, 0.3, 0, 0]]
-# sim = Simulation(dim=[100, 100], organisms=orgs, interaction_matrix=interaction_matrix,
-#                  gram_per_cell=1, init_conc="data", max_t=1000, solver="RK4",
-#                  model="reaction_diffusion", step_size=0.1)
+orgs = ["nematodes_root", "mites_omni", "SOM"]
+interaction_matrix = [[0, -.8, 15],
+                      [0.5, 0, 0],
+                      [-0.1, 0.1, 0]] # THIS IS PRETTY GOOD?
 
+# interaction_matrix = [[0, -1, 15],
+#                       [0.5, 0, 0],
+#                       [-0.08, 0.11, 0]] # compare with the one below, only bottom left is changed
+
+# interaction_matrix = [[0, -1, 15],
+#                       [0.5, 0, 0],
+#                       [-0.09, 0.11, 0]]
+sim = Simulation(dim=[10,10], organisms=orgs, interaction_matrix=interaction_matrix,
+                 gram_per_cell=1, init_conc="data", max_t=1000, solver="RK4",
+                 model="reaction_diffusion", step_size=0.01, spread_conc="clusters")
 
 
 start = time.time()
-res = sim.run()
+res, res_avg, final_t = sim.run()
+res_avg = res_avg.iloc[0:final_t]
+res = res.iloc[0:final_t]
 # with warnings.catch_warnings(record=True) as w:
 #     res = sim.run()
 #     if len(w) > 0:
 #         print("Warnings during simulation")
 end = time.time()
 print("time:", end - start)
-res.to_csv("results.csv")
-# print(res)
 
 # PLOT AVERAGES
-species_to_plot = res.columns
+species_to_plot = res_avg.columns
+res_avg = res_avg.iloc[0:final_t]
 
 plt.figure(figsize=(10, 6))
 
 for sp in species_to_plot:
-    data = res[sp]  # this is a column of 2D arrays (n×m) at each time point
-
-    # compute mean over all spatial positions for each time step
-    avg_values = [np.mean(timepoint) for timepoint in data]
-
-    plt.plot(res.index, avg_values, label=sp)
+    data = res_avg[sp]  # this is a column of 2D arrays (n×m) at each time point
+    plt.plot(res_avg.index, data, label=sp)
 
 plt.xlabel('t')
 plt.ylabel('Average population')
@@ -312,55 +321,61 @@ plt.show()
 # plt.tight_layout()
 # plt.show()
 
+#
+#
+# matplotlib.use("TkAgg")
+# # assume res['A'] and res['B'] are lists of n x m arrays (one per time step)
+# from matplotlib.widgets import Slider
+#
+# # get species names automatically from DataFrame columns
+# species = res.columns
+# res = res[0:final_t]
+# n_steps = len(res)
+#
+# # compute global min/max for each species
+# species_minmax = {
+#     sp: (np.min([np.min(grid) for grid in res[sp]]),
+#          np.max([np.max(grid) for grid in res[sp]]))
+#     for sp in species
+# }
+#
+# # initial time step
+# t0 = 0
+#
+# # figure and axes (one subplot per species)
+# fig, axes = plt.subplots(1, len(species), figsize=(6*len(species), 5))
+# if len(species) == 1:  # if only one species, make axes iterable
+#     axes = [axes]
+# plt.subplots_adjust(bottom=0.2)
+#
+# # store imshow handles so we can update them later
+# ims = []
+# for ax, sp in zip(axes, species):
+#     vmin, vmax = species_minmax[sp]
+#     im = ax.imshow(res[sp][t0], cmap="viridis", vmin=vmin, vmax=vmax)
+#     ax.set_title(f"Species {sp} at t={t0}")
+#     plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+#     ims.append(im)
+#
+# # slider axis (x, y, width, height)
+# ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
+# time_slider = Slider(ax_slider, 'Time', 0, n_steps-1, valinit=t0, valstep=1)
+#
+# # update function
+# def update(t):
+#     t = int(t)
+#     for im, ax, sp in zip(ims, axes, species):
+#         im.set_data(res[sp][t])
+#         ax.set_title(f"Species {sp} at t={t}")
+#     fig.canvas.draw_idle()
+#
+# time_slider.on_changed(update)
+# plt.show()
+# #
 
 
-matplotlib.use("TkAgg")
-# assume res['A'] and res['B'] are lists of n x m arrays (one per time step)
-from matplotlib.widgets import Slider
 
-# number of time steps
-n_steps = len(res)
-
-# get species names automatically from DataFrame columns
-species = res.columns
-
-# compute global min/max for each species
-species_minmax = {
-    sp: (np.min([np.min(grid) for grid in res[sp]]),
-         np.max([np.max(grid) for grid in res[sp]]))
-    for sp in species
-}
-
-# initial time step
-t0 = 0
-
-# figure and axes (one subplot per species)
-fig, axes = plt.subplots(1, len(species), figsize=(6*len(species), 5))
-if len(species) == 1:  # if only one species, make axes iterable
-    axes = [axes]
-plt.subplots_adjust(bottom=0.2)
-
-# store imshow handles so we can update them later
-ims = []
-for ax, sp in zip(axes, species):
-    vmin, vmax = species_minmax[sp]
-    im = ax.imshow(res[sp][t0], cmap="viridis", vmin=vmin, vmax=vmax)
-    ax.set_title(f"Species {sp} at t={t0}")
-    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    ims.append(im)
-
-# slider axis (x, y, width, height)
-ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
-time_slider = Slider(ax_slider, 'Time', 0, n_steps-1, valinit=t0, valstep=1)
-
-# update function
-def update(t):
-    t = int(t)
-    for im, ax, sp in zip(ims, axes, species):
-        im.set_data(res[sp][t])
-        ax.set_title(f"Species {sp} at t={t}")
-    fig.canvas.draw_idle()
-
-time_slider.on_changed(update)
-plt.show()
-
+# SAVE RESULTS
+res.to_csv("results/results.csv")
+res_avg.to_csv("results/results_average.csv")
+print("results saved!")
