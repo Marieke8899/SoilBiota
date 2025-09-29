@@ -47,7 +47,7 @@ class Grid:
                 exit()
 
             # INITIAL CONCENTRATION WITH ERROR
-            if spread_conc == "random":
+            if spread_conc == "random" or org == "SOM":
                 conc_org = np.random.normal(avg, sd, size=self.dim)
                 conc_org[conc_org < 0] = 0
 
