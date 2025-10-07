@@ -46,8 +46,11 @@ class Grid:
                 print(org, " is not in the data!")
                 exit()
 
+            if org == "SOM":
+                conc_org = np.random.uniform(low=0, high=2*avg)
+
             # INITIAL CONCENTRATION WITH ERROR
-            if spread_conc == "random" or org == "SOM":
+            elif spread_conc == "random":
                 conc_org = np.random.normal(avg, sd, size=self.dim)
                 conc_org[conc_org < 0] = 0
 
@@ -141,6 +144,16 @@ class Grid:
         for idx, org in enumerate(self.organisms):
             for loc in np.ndindex(tuple(self.dim)):
                 self.grid[loc].concentrations[org] = new_conc[idx][loc]
+
+    def set_concentrations_org(self, org, new_conc):
+        """
+        set all concentrations of organism org to new_conc.
+        :param org: the organism of which we want to set the concentrations.
+        :param new_conc: a numpy array of dimension self.dim that contains the
+        concentrations of organism org.
+        """
+        for loc in np.ndindex(tuple(self.dim)):
+            self.grid[loc].concentrations[org] = new_conc[loc]
 
     def copy(self):
         """
