@@ -34,6 +34,7 @@ class Simulation:
         self.interaction_matrix = self.init_interaction_matrix(interaction_matrix,
                                                                gram_per_cell)
         self.dispersal_rates = self.get_dispersal_rates()
+        self.SOM_avg = self.get_SOM_avg(gram_per_cell=gram_per_cell)
 
     def init_interaction_matrix(self, interaction_matrix, gram_per_cell):
         """
@@ -115,6 +116,15 @@ class Simulation:
             disp_rates.append(g.dispersal_rate)
         return disp_rates
 
+    def get_SOM_avg(self, gram_per_cell):
+        data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
+        try:
+            avg = data.loc["SOM"]['mean']
+        except KeyError:
+            print("SOM is not in the data!")
+            exit()
+        return avg * gram_per_cell
+
     def update(self):
         """
         updates the grid by one time step. It either uses forward Euler or RK4,
@@ -136,6 +146,12 @@ class Simulation:
         u_new[u_new < 0] = 0
 
         self.grid.set_all_concentrations(u_new)
+
+        u_new_SOM = self.grid.get_concentrations_grid("SOM")
+        extra_SOM = self.sprinkle_SOM()
+        u_new_SOM += extra_SOM
+        self.grid.set_concentrations_org("SOM", u_new_SOM)
+
         duration = time.time() - start
         self.t += 1
 
@@ -214,6 +230,11 @@ class Simulation:
         u_new = u + (1 / 6) * (k1 + 2 * k2 + 2 * k3 + k4)
         return u_new
 
+    def sprinkle_SOM(self):
+        high = self.SOM_avg * 0.0001
+        extra_SOM = np.random.uniform(low=0, high=high, size=self.dim)
+        return extra_SOM
+
     def run(self):
         """
         Runs the simulation, starting from t = 0 until t = max_t. At each time step,
@@ -263,7 +284,7 @@ interaction_matrix = [[0, -.8, 15],
 #                       [0.5, 0, 0],
 #                       [-0.09, 0.11, 0]]
 sim = Simulation(dim=[10,10], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=1, init_conc="data", max_t=1000, solver="RK4",
+                 gram_per_cell=1, init_conc="data", max_t=10000, solver="RK4",
                  model="reaction_diffusion", step_size=0.01, spread_conc="clusters")
 
 
