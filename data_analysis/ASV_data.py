@@ -233,9 +233,9 @@ for path in datasets:
 
         for i, (idx, row) in enumerate(data_normalized.iterrows()):
             ax = axes[i]
-            ax.hist(row.values, bins=40, color='steelblue', edgecolor='black', alpha=0.7)
+            ax.hist(row.values, bins=50, color='steelblue', edgecolor='black', alpha=0.7)
             ax.set_title(idx)
-            ax.set_xlabel("Relative abundance")
+            ax.set_xlabel("Abundance")
             ax.set_ylabel("Frequency")
 
         # hide any unused subplots (if you have fewer than 8)
@@ -364,7 +364,8 @@ args_lognorm = args_lognorm[~args_lognorm.Group.isin(['Nematodes_bacterivore',
                                                       'Nematodes_root_feeder'])]
 args_lognorm.to_csv("../results/ASV_fitted_arguments_lognorm.csv")
 args_lognorm_means = args_lognorm.groupby('Group').mean()
-args_lognorm_means.to_csv("../results/ASV_fitted_lognorm_arguments_means.csv")
+print(args_lognorm_means)
+args_lognorm_means.to_csv("../results/ASV_fitted_lognorm_arguments_means.csv", float_format="%.6f")
 
 # plot all nematodes
 
