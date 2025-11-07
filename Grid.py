@@ -3,6 +3,8 @@ import pandas as pd
 import Cell
 from copy import deepcopy
 from sklearn.datasets import make_blobs
+from sympy import symbols, solve, exp
+from sympy.abc import x, y
 
 
 class Grid:
@@ -32,8 +34,9 @@ class Grid:
         data/orgs_per_gram.csv
         """
         if method_init_conc == "data":
-            data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)[["mean", "sd"]]
-            data = self.gram_per_cell * data
+            data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
+            data["mean"] = self.gram_per_cell * data["mean"]
+            data["sd"] = self.gram_per_cell * data["sd"]
         else:
             data = None
 
@@ -47,17 +50,58 @@ class Grid:
                 exit()
 
             if org == "SOM":
-                conc_org = np.random.uniform(low=0, high=2*avg)
+                # conc_org = np.zeros(self.dim)
+                # rand_x = np.random.randint(self.dim[0], size=10)
+                # rand_y = np.random.randint(self.dim[1], size=10)
+                # conc_org[rand_x, rand_y] = avg
+                conc_org = np.random.uniform(low=0, high=2*avg, size=self.dim)
 
-            # INITIAL CONCENTRATION WITH ERROR
+            # RANDOM INITIALIZATION
             elif spread_conc == "random":
-                conc_org = np.random.normal(avg, sd, size=self.dim)
+                def solve_params(prob_zeros=0):
+                    # TODO: RETURNS NEGATIVE NUMBERS
+                    mu = symbols("mu")
+                    sigma = symbols("sigma")
+                    expr1 = (1 - prob_zeros) * exp(mu + (sigma ** 2) / 2) - avg
+                    expr2 = ((1 - prob_zeros) *  (exp(sigma ** 2) - 1) *
+                             (exp(2 * mu + sigma ** 2)) - (sd ** 2))
+                    equations = [expr1, expr2]
+                    sol = solve(equations, mu, sigma, dict=True)
+                    mu = [s[mu] for s in sol if s[sigma] > 0]
+                    sigma = [s[sigma] for s in sol if s[sigma] > 0]
+
+                    return mu, sigma
+
+                if "nematode" in org:
+                    prob_zeros = data["prob_zeros"].loc[org]
+                    total_cells = np.prod(self.dim)
+                    num_zeros = int(total_cells * prob_zeros)
+
+                    num_lognormal = total_cells - num_zeros
+                    mu, sigma = solve_params(prob_zeros)
+                    lognormal = np.random.lognormal(mean=mu, sigma=sigma, size=num_lognormal)
+
+                    conc_org = np.pad(lognormal, (0, num_zeros))
+                    np.random.shuffle(conc_org)
+                    conc_org = np.reshape(conc_org, self.dim)
+
+                else:
+                    mu, sigma = solve_params()
+                    print(mu, sigma)
+                    conc_org = np.random.lognormal(mean=mu, sigma=sigma,
+                                                    size=self.dim)
                 conc_org[conc_org < 0] = 0
 
             # HALF OF GRID WITH 0, OTHER HALF WITH 2 X AVG
             elif spread_conc == "split":
                 conc_org = np.zeros(self.dim)
                 conc_org[self.dim[0] // 2:, ...] = 2 * avg
+
+            elif spread_conc == "test":
+                conc_org = np.zeros(self.dim)
+                rand_x = np.random.randint(self.dim[0], size=2)
+                rand_y = np.random.randint(self.dim[1], size=2)
+                conc_org[rand_x, rand_y] = avg
 
             # BLOBS
             # TODO: figure out values for sd and size of clusters
@@ -79,6 +123,7 @@ class Grid:
                     centers.append(center)
                     total_n -= cluster_n
 
+                # TODO: this function is not correct because of agent=multiple organisms in timos model
                 def calc_sd(x):
                     return -0.000013574 * (x ** 2) + 0.0180034 * x + 0.920899
 
