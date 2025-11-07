@@ -271,6 +271,67 @@ class Simulation:
         extra_SOM = np.random.uniform(low=0, high=high, size=self.dim)
         return extra_SOM
 
+    def plot_spatiotemporal(self, results):
+        matplotlib.use("TkAgg")
+
+        orgs_minmax = {org: (np.min([np.min(grid) for grid in results[org]]),
+                            np.max([np.max(grid) for grid in results[org]]))
+                            for org in self.org_names}
+
+        fig, axes = plt.subplots(1, len(self.org_names),
+                                 figsize=(6 * len(self.org_names), 5))
+        plt.subplots_adjust(bottom=0.2)
+
+        ims = []
+        for ax, sp in zip(axes, self.org_names):
+            vmin, vmax = orgs_minmax[sp]
+            im = ax.imshow(results[sp][0], cmap="Greens", vmin=vmin, vmax=vmax)
+            ax.set_title(f"{sp} at t={0}")
+            plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+            ims.append(im)
+
+        ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
+        time_slider = Slider(ax_slider, 'Time', 0,
+                             (len(results) - 1) * self.step_size,
+                             valinit=0, valstep=self.step_size)
+
+        def update(t):
+            t_idx = int(round(t / self.step_size))
+            for im, ax, sp in zip(ims, axes, self.org_names):
+                im.set_data(results[sp][t_idx])
+                ax.set_title(f"{sp} at t={round(t, 2)}")
+            fig.canvas.draw_idle()
+
+        time_slider.on_changed(update)
+        plt.show()
+
+    def plot_averages(self, res_avg):
+        plt.figure(figsize=(10, 6))
+
+        for org in self.org_names:
+            data = res_avg[org]
+            plt.plot(res_avg.index * self.step_size, data, label=org)
+
+        plt.xlabel('t')
+        plt.ylabel('Average population')
+        plt.title(
+            f"Average population over time")
+        plt.legend()
+        plt.grid(True)
+        plt.tight_layout()
+        plt.show()
+
+    def save_results(self, result, result_avg):
+        """
+        saves the results of the simulation to the results/ folder.
+        :param result: the dataframe containing the concentrations at each time step.
+        :param result_avg: the dataframe containing the average concentrations at each
+                           time step.
+        """
+        result.to_csv("results/results.csv")
+        result_avg.to_csv("results/results_average.csv")
+        print("results saved!")
+
     def run(self):
         """
         Runs the simulation, starting from t = 0 until t = max_t. At each time step,
@@ -300,6 +361,12 @@ class Simulation:
             print("mean of nematodes:", result_avg.iloc[self.t - 1]["nematodes_root"])
             print("mean of mites:", result_avg.iloc[self.t - 1]["mites_omni"])
             print("mean of SOM:", result_avg.iloc[self.t - 1]["SOM"])
+            result = result.iloc[0:self.t]
+            result_avg = result_avg.iloc[0:self.t]
+
+        self.plot_averages(result_avg)
+        self.plot_spatiotemporal(result)
+        # self.save_results(result, result_avg)
         return result, result_avg, self.t
 
 
@@ -324,9 +391,9 @@ interaction_matrix = [[0, -1, 15],     # effect on nematodes
                       [0.2, 0, 0],      # effect on mites
                       [-0.1, 0.05, 0]] # effect on SOM
 orgs = ["nematodes_root", "mites_omni", "SOM"]
-sim = Simulation(dim=[50,50], organisms=orgs, interaction_matrix=interaction_matrix,
+sim = Simulation(dim=[100, 100], organisms=orgs, interaction_matrix=interaction_matrix,
                  gram_per_cell=1, init_conc="data", max_t=100, solver="RK4",
-                 model="reaction_diffusion", step_size=0.01, spread_conc="test",
+                 model="reaction_diffusion", step_size=0.01, spread_conc="clusters",
                  taxis=True)
 
 
@@ -353,22 +420,7 @@ end = time.time()
 print("time:", end - start)
 
 # PLOT AVERAGES
-species_to_plot = res_avg.columns
-res_avg = res_avg.iloc[0:final_t]
 
-plt.figure(figsize=(10, 6))
-
-for sp in species_to_plot:
-    data = res_avg[sp]  # this is a column of 2D arrays (n×m) at each time point
-    plt.plot(res_avg.index, data, label=sp)
-
-plt.xlabel('t')
-plt.ylabel('Average population')
-plt.title(f"Average population over time for species {', '.join(species_to_plot)}")
-plt.legend()
-plt.grid(True)
-plt.tight_layout()
-plt.show()
 
 #
 # # PLOT SPECIES AT ALL LOCATIONS
@@ -397,59 +449,54 @@ plt.show()
 #
 #
 
-matplotlib.use("TkAgg")
-# assume res['A'] and res['B'] are lists of n x m arrays (one per time step)
-from matplotlib.widgets import Slider
-
-# get species names automatically from DataFrame columns
-species = res.columns
-res = res[0:final_t]
-n_steps = len(res)
-
-# compute global min/max for each species
-species_minmax = {
-    sp: (np.min([np.min(grid) for grid in res[sp]]),
-         np.max([np.max(grid) for grid in res[sp]]))
-    for sp in species
-}
-
-# initial time step
-t0 = 0
-
-# figure and axes (one subplot per species)
-fig, axes = plt.subplots(1, len(species), figsize=(6*len(species), 5))
-if len(species) == 1:  # if only one species, make axes iterable
-    axes = [axes]
-plt.subplots_adjust(bottom=0.2)
-
-# store imshow handles so we can update them later
-ims = []
-for ax, sp in zip(axes, species):
-    vmin, vmax = species_minmax[sp]
-    im = ax.imshow(res[sp][t0], cmap="viridis", vmin=vmin, vmax=vmax)
-    ax.set_title(f"{sp} at t={t0}")
-    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    ims.append(im)
-
-# slider axis (x, y, width, height)
-ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
-time_slider = Slider(ax_slider, 'Time', 0, n_steps-1, valinit=t0, valstep=1)
-
-# update function
-def update(t):
-    t = int(t)
-    for im, ax, sp in zip(ims, axes, species):
-        im.set_data(res[sp][t])
-        ax.set_title(f"Species {sp} at t={t}")
-    fig.canvas.draw_idle()
-
-time_slider.on_changed(update)
-plt.show()
+# matplotlib.use("TkAgg")
+# # assume res['A'] and res['B'] are lists of n x m arrays (one per time step)
+# from matplotlib.widgets import Slider
 #
+# # get species names automatically from DataFrame columns
+# species = res.columns
+# res = res[0:final_t]
+# n_steps = len(res)
+#
+# # compute global min/max for each species
+# species_minmax = {
+#     sp: (np.min([np.min(grid) for grid in res[sp]]),
+#          np.max([np.max(grid) for grid in res[sp]]))
+#     for sp in species
+# }
+#
+# # initial time step
+# t0 = 0
+#
+# # figure and axes (one subplot per species)
+# fig, axes = plt.subplots(1, len(species), figsize=(6*len(species), 5))
+# if len(species) == 1:  # if only one species, make axes iterable
+#     axes = [axes]
+# plt.subplots_adjust(bottom=0.2)
+#
+# # store imshow handles so we can update them later
+# ims = []
+# for ax, sp in zip(axes, species):
+#     vmin, vmax = species_minmax[sp]
+#     im = ax.imshow(res[sp][t0], cmap="viridis", vmin=vmin, vmax=vmax)
+#     ax.set_title(f"{sp} at t={t0}")
+#     plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+#     ims.append(im)
+#
+# # slider axis (x, y, width, height)
+# ax_slider = plt.axes([0.25, 0.05, 0.5, 0.03])
+# time_slider = Slider(ax_slider, 'Time', 0, n_steps-1, valinit=t0, valstep=1)
+#
+# # update function
+# def update(t):
+#     t = int(t)
+#     for im, ax, sp in zip(ims, axes, species):
+#         im.set_data(res[sp][t])
+#         ax.set_title(f"Species {sp} at t={t}")
+#     fig.canvas.draw_idle()
+#
+# time_slider.on_changed(update)
+# plt.show()
+# #
 #
 
-
-# SAVE RESULTS
-res.to_csv("results/results.csv")
-res_avg.to_csv("results/results_average.csv")
-print("results saved!")
