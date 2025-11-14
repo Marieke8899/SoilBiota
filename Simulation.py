@@ -73,7 +73,7 @@ class Simulation:
         for org1 in self.organisms:
             for org2 in self.organisms:
                 trophic_network.loc[org1.name, org2.name] = data.loc[org1.name, org2.name]
-        return trophic_network.T
+        return trophic_network
 
     def get_interaction_matrix(self):
         """
@@ -119,7 +119,7 @@ class Simulation:
         return disp_rate
 
     def get_grid_size(self, gram_per_cell):
-        del_x = gram_per_cell ** (1 / 3)
+        del_x = gram_per_cell ** (1 / 3) * 10
         return del_x
 
     def get_dispersal_rates(self):
@@ -211,18 +211,19 @@ class Simulation:
         temp = temp / (self.grid_size ** 2)
         return temp
 
-    def taxis_term(self, u, c=2):
+    def taxis_term(self, u):
         # # TODO: what are values of c?? (species specific)
         B = np.tensordot(self.trophic_network.values, u, axes=([1], [0]))
         gradBx = (np.roll(B, -1, axis=1) - np.roll(B, 1, axis=1)) / (2 * self.grid_size)
         gradBy = (np.roll(B, -1, axis=2) - np.roll(B, 1, axis=2)) / (2 * self.grid_size)
         flux_x = u * gradBx
         flux_y = u * gradBy
-        taxis_term = -c * ((np.roll(flux_x, -1, axis=1) - np.roll(flux_x, 1, axis=1))
+        taxis_term = ((np.roll(flux_x, -1, axis=1) - np.roll(flux_x, 1, axis=1))
                            / (2 * self.grid_size) + (np.roll(flux_y, -1, axis=2)
                             - np.roll(flux_y, 1, axis=2)) /
                            (2 * self.grid_size)).astype(np.float64)
-        return taxis_term
+        taxis_term_scaled = - taxis_term * np.array(self.dispersal_rates).reshape(-1, 1, 1)
+        return taxis_term_scaled
 
     def reaction_diffusion_term(self, u, dispersal_rates):
         """
@@ -267,6 +268,11 @@ class Simulation:
         return u_new
 
     def sprinkle_SOM(self):
+        """
+        Add SOM at every time step. SOM is added uniformly at random, with an average
+        of 0.1% of the average SOM concentration per grid cell.
+        :return: the extra SOM, a matrix of shape self.dim.
+        """
         high = 2 * self.SOM_avg * 0.001
         extra_SOM = np.random.uniform(low=0, high=high, size=self.dim)
         return extra_SOM
@@ -306,6 +312,11 @@ class Simulation:
         plt.show()
 
     def plot_averages(self, res_avg):
+        """
+        Plots the average population of each organism over time.
+        :param res_avg: the dataframe containing the average concentrations at each
+                        time step.
+        """
         plt.figure(figsize=(10, 6))
 
         for org in self.org_names:
@@ -391,21 +402,21 @@ interaction_matrix = [[0, -1, 15],     # effect on nematodes
                       [0.2, 0, 0],      # effect on mites
                       [-0.1, 0.05, 0]] # effect on SOM
 orgs = ["nematodes_root", "mites_omni", "SOM"]
-sim = Simulation(dim=[100, 100], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=1, init_conc="data", max_t=100, solver="RK4",
+sim = Simulation(dim=[50, 50], organisms=orgs, interaction_matrix=interaction_matrix,
+                 gram_per_cell=0.125, init_conc="data", max_t=500, solver="RK4",
                  model="reaction_diffusion", step_size=0.01, spread_conc="clusters",
                  taxis=True)
 
 
-# orgs = ["nematodes_root", "mites_omni", "fungi", "collembolans", "SOM"]
+# orgs = ["nematodes_root", "mites_omni", "fungi", "springtails", "SOM"]
 # interaction_matrix = [[0, -.6, 0, 0, 15],     # effect on nematodes
 #                       [0.5, 0, 0, 0.5, 0],      # effect on mites
 #                       [0, 0, 0, 0, 5],      # effect on fungi
-#                       [0, -0.2, 0.3, 0, 0],      # effect on collembolans
+#                       [0, -0.2, 0.3, 0, 0],      # effect on springtails
 #                       [-0.01, 0.01, 0.0001, 0.01, 0]] # effect on SOM
-# sim = Simulation(dim=[20, 20], organisms=orgs, interaction_matrix=interaction_matrix,
-#                  gram_per_cell=1, init_conc="data", max_t=2, solver="RK4",
-#                  model="reaction_diffusion", step_size=0.01, spread_conc="test",
+# sim = Simulation(dim=[80,10], organisms=orgs, interaction_matrix=interaction_matrix,
+#                  gram_per_cell=1, init_conc="data", max_t=0, solver="RK4",
+#                  model="reaction_diffusion", step_size=0.01, spread_conc="clusters",
 #                  taxis=True)
 
 start = time.time()
