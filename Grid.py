@@ -4,7 +4,7 @@ import Cell
 from copy import deepcopy
 from sklearn.datasets import make_blobs
 from sympy import symbols, solve, exp
-from sympy.abc import x, y
+import scipy.stats as stats
 
 
 class Grid:
@@ -106,38 +106,43 @@ class Grid:
             # BLOBS
             # TODO: figure out values for sd and size of clusters
             elif spread_conc == "clusters":
+                print("start with clusters for ", org)
                 total_n = avg * np.prod(self.dim)
-                n_per_cluster = []
-                centers = []
-                low_per_cluster = np.ceil(total_n / 1000)
-                high_per_cluster = np.floor(total_n / 500)
-                while total_n > 0:
-                    low = min(total_n, low_per_cluster)
-                    high = min(total_n, high_per_cluster)
-                    if low < high:
-                        cluster_n = np.random.randint(low=low, high=high)
-                    else:
-                        cluster_n = int(low)
-                    n_per_cluster.append(cluster_n)
-                    center = [np.random.randint(0, d) for d in self.dim]
-                    centers.append(center)
-                    total_n -= cluster_n
+                min_n_cluster = data.loc[org]["min_indiv"]
+                max_n_cluster = data.loc[org]["max_indiv"]
+                n_clusters = max(1, int(total_n / ((min_n_cluster + max_n_cluster) / 2)))
 
-                # TODO: this function is not correct because of agent=multiple organisms in timos model
-                def calc_sd(x):
+                n_per_cluster = np.random.uniform(low=min_n_cluster, high=max_n_cluster, size=n_clusters).astype(int)
+                centers = [[np.random.randint(0, d) for d in self.dim] for _ in range(n_clusters)]
+                actual_total_n = np.sum(n_per_cluster)
+
+                def calc_sd(x, org):
+                    if org == "bacteria":
+                        x = x / (3.25 * (10 ** 9))
+                    elif org == "fungi":
+                        x = x / (3.5 * (10 ** 8))
+                    elif org == "nematode_root":
+                        x = x / 3
                     return -0.000013574 * (x ** 2) + 0.0180034 * x + 0.920899
 
-                sd_per_cluster = [calc_sd(x) for x in n_per_cluster]
-
-                X, y = make_blobs(n_samples=n_per_cluster, n_features=self.dim,
+                sd_per_cluster = [calc_sd(x, org) for x in n_per_cluster]
+                n_samples = np.prod(self.dim) * 10
+                X, y = make_blobs(n_samples=n_samples, n_features=self.dim,
                                       centers=centers, cluster_std=sd_per_cluster)
                 X = np.rint(X).astype(int)
                 X = np.mod(X, self.dim)
-
+                unique, counts = np.unique(X, return_counts=True, axis=0)
                 conc_org = np.zeros(self.dim)
-                for loc in X:
-                    conc_org[loc[0], loc[1]] += 1
+                for i in range(len(unique)):
+                    conc_org[unique[i][0], unique[i][1]] += counts[i]
 
+                conc_org = conc_org * (actual_total_n / n_samples)
+                print(f"Number of clusters for {org}: ", len(n_per_cluster))
+                print(f"Average size of clusters for {org}: ", np.mean(n_per_cluster))
+                print(f"Expected number of organisms for {org}: ", total_n)
+                print(f"Total number of organisms for {org}: ", sum(sum(conc_org)))
+                print(f"Average sd of clusters for {org}: ", np.mean(sd_per_cluster))
+                print("finished clusters for ", org, "\n")
             concentrations[org] = conc_org
 
         all_conc = np.zeros((len(self.organisms), *self.dim))
@@ -145,6 +150,7 @@ class Grid:
             all_conc[idx] = concentrations[org]
 
         self.set_all_concentrations(all_conc)
+        print("Initialized grid concentrations successfully.")
 
 
     def get_cell(self, loc):
