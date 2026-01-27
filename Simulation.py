@@ -137,6 +137,7 @@ class Simulation:
         disp_rates = []
         for g in self.organisms:
             disp_rates.append(g.dispersal_rate)
+        print("dispersal rates:", disp_rates)
         return disp_rates
 
     def get_lifespan(self):
@@ -206,7 +207,7 @@ class Simulation:
             u_new = u_new + dying
             self.grid.set_all_concentrations(u_new)
             u_new_SOM = self.grid.get_concentrations_grid("SOM")
-            extra_SOM = self.sprinkle_SOM()
+            extra_SOM = self.sprinkle_SOM(amount=0.01)
             u_new_SOM += extra_SOM
             self.grid.set_concentrations_org("SOM", u_new_SOM)
 
@@ -350,7 +351,7 @@ class Simulation:
         """
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            death_rate = 1 / self.lifespan
+            death_rate = 1 / (self.lifespan * 10)
         death_rate["SOM"] = 0
 
         # amount of dying organisms per group
@@ -383,7 +384,7 @@ class Simulation:
         :param results: a dataframe of the concentrations at each time step in each grid
         cell.
         """
-        matplotlib.use("TkAgg")
+        # matplotlib.use("TkAgg")
 
         orgs_minmax = {org: (np.min([np.min(grid) for grid in results[org]]),
                             np.max([np.max(grid) for grid in results[org]]))
@@ -552,7 +553,7 @@ class Simulation:
 
         self.plot_summed(result_avg)
         # self.plot_gif(result)
-        # self.plot_spatiotemporal(result)
+        self.plot_spatiotemporal(result)
         self.save_results(result, result_avg)
         return result, result_avg, self.t
 
@@ -586,72 +587,6 @@ class Simulation:
 #                  model="reaction_diffusion", step_size=0.01, spread_conc="clusters",
 #                  taxis=True)
 
-def make_interaction_matrix(orgs):
-    data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
-    data = data.loc[orgs]
-    trophic_network = pd.read_csv("data/trophic_network.csv", index_col=0)
-    trophic_network = trophic_network.loc[orgs, orgs]
-    i_matrix = np.zeros((len(orgs), len(orgs)))
-    for i in range(len(orgs)):
-        for j in range(len(orgs)):
-            if trophic_network.iloc[i, j] == 1:
-                # if trophic network_ij = 1, then i eats j
-                max_biom_i = data.max_biomass.iloc[i]
-                max_biom_j = data.max_biomass.iloc[j]
-
-                avg_conc_i = data['mean'].iloc[i] * max_biom_i
-                avg_conc_j = data['mean'].iloc[j] * max_biom_j
-
-                half_sat_constant_i = data.monod_sat_constant.iloc[i]
-                i_biom_eat_per_day = ((3/4) * max_biom_i * avg_conc_j /
-                                     (half_sat_constant_i + avg_conc_j))
-                print(f"max biomass eaten by {orgs[i]}", i_biom_eat_per_day)
-                biom_needed = 0.25 * max_biom_i         # biomass should be 1/2 of max to reproduce
-
-                days_to_reproduce = biom_needed / i_biom_eat_per_day
-                print(f"days to reproduce for {orgs[i]} eating {orgs[j]}:", days_to_reproduce)
-
-                # d is number of organisms needed to reproduce
-                if orgs[j] != "SOM":
-                    biom_prey = (3/8) * max_biom_j      # average biomass of prey
-                else:
-                    biom_prey = 1                       # biomass of SOM is just 1 gram
-                d = biom_needed / biom_prey
-
-                # c is amount i would consume of j per day at most
-                biom_max_eat = (3/4) * max_biom_i   # it can at most eat 3/4 of its
-                                                    # max biomass per day
-                c = biom_max_eat / biom_prey
-
-
-                a_ji = - i_biom_eat_per_day / biom_prey
-                a_ij = biom_prey / biom_needed
-                i_matrix[i,j] = a_ij
-                i_matrix[j,i] = a_ji
-
-                # i_matrix[i,j] = c / d
-                # i_matrix[j,i] = - c
-
-
-
-
-                # if orgs[i] != "SOM":
-                #     biom_i_1 = .25 * data.max_biomass.iloc[i]
-                #     biom_i_2 = 0.75 * data.max_biomass.iloc[i]
-                # else:
-                #     biom_i_1 = data.max_biomass.iloc[i]
-                #     biom_i_2 = biom_i_1
-                # if orgs[j] != "SOM":
-                #     biom_j = .5 * data.max_biomass.iloc[j]
-                # else:
-                #     biom_j = data.max_biomass.iloc[j]
-                # i_matrix[i,j] = biom_j / biom_i_1
-                # i_matrix[j,i] = -1 * biom_i_2 / biom_j
-    return i_matrix.tolist()
-
-
-
-
 # interaction_matrix = [[0, -1, 1],     # effect on nematodes
 #                       [0.2, 0, 0],      # effect on mites
 #                       [-0.1, 0.05, 0]] # effect on SOM
@@ -673,21 +608,54 @@ def make_interaction_matrix(orgs):
 # eigvals,eigvecs = np.linalg.eig(df_imatrix)
 # print(eigvals)
 
-# # PRED-PREY WITH NORMALIZING DOES NOT WORK!
-orgs = ["prey", "predator"]
-interaction_matrix = [[0, -1],
-                      [0.5, 0]]
+def create_interaction_matrix(n):
+    num_interactions = n * n 
+    num_nonzero = int(np.floor(num_interactions / 2))
+    nonzero = np.random.normal(loc=-1/2, scale=.4, size=num_nonzero)
+    matrix = np.pad(nonzero, (0, num_interactions-num_nonzero))
+    np.random.shuffle(matrix)
+    matrix = np.reshape(matrix, (n,n))
+    return matrix.tolist()
 
-# interaction_matrix = [[0, -1, 1],     # effect on nematodes
+def create_i_matrix_2(orgs):
+    network = pd.read_csv('/Users/mariekeromeijn/Documents/Universiteit/Master/Master Thesis/Code/data/trophic_network.csv', index_col=0)
+    network = network[orgs].loc[orgs]
+
+    preds = np.sum(network, axis=1).values
+    preds[preds==0] = 1
+    preds = np.multiply(network, 1/preds[:, np.newaxis]) * 0.8
+
+    prey = np.sum(network, axis=0).values
+    prey[prey==0] = 1
+    prey = np.multiply(network.T, 1/prey[:, np.newaxis]).T * -1
+
+    i_matrix = preds + prey.T
+    return i_matrix.values.tolist()
+
+
+# # PRED-PREY WITH NORMALIZING DOES NOT WORK!
+# orgs = ["prey", "predator"]
+# interaction_matrix = [[0, -1],
+#                       [0.5, 0]]
+
+# interaction_matrix = [[0, -1, 0.5],     # effect on nematodes
 #                       [0.5, 0, 0],      # effect on mites
 #                       [-0.5, 0, 0]] # effect on SOM
 # orgs = ["nematodes_root", "mites_omni", "SOM"]
+interaction_matrix = [[0, -1, 0, 0, 0.5],     # effect on nematodes
+                      [0.5, 0, 0, 0.5, 0],      # effect on mites
+                      [0, 0, 0, -1, 0.5],     # effect on fungi
+                      [0, -1, 0.5, 0, 0],               # effect on springtails
+                      [-1, 0, -1, 0, 0]]               # effect on SOM
+orgs = ["nematodes_root", "mites_omni", "fungi", "springtails", "SOM"]
+interaction_matrix = create_i_matrix_2(orgs)
+# interaction_matrix = create_interaction_matrix(len(orgs))
 # rand = np.random.normal(-0.5, 1, 4)
 
 
 print(interaction_matrix)
-sim = Simulation(dim=[1,1], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=1, max_t=1000, solver="RK4",
+sim = Simulation(dim=[30,30], organisms=orgs, interaction_matrix=interaction_matrix,
+                 gram_per_cell=1, max_t=3000, solver="RK4",
                  model="reaction_diffusion", step_size=0.1, spread_conc="random",
                  taxis=True, normalize=False)
 
@@ -697,6 +665,7 @@ sim = Simulation(dim=[1,1], organisms=orgs, interaction_matrix=interaction_matri
 
 
 start = time.time()
-# res, res_avg, final_t = sim.run()
+res, res_avg, final_t = sim.run()
 end = time.time()
 print("time:", end - start, "seconds.")
+
