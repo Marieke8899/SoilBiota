@@ -22,11 +22,15 @@ from tqdm import tqdm
 
 
 class Simulation:
-    def __init__(self, dim, organisms, gram_per_cell, interaction_matrix=None,
-                 step_size=1/10, max_t=1000, model="reaction_diffusion",
+    def __init__(self, dim, gram_per_cell=1/8, organisms=None, interaction_matrix=None,
+                 step_size=1, max_t=365, model="reaction_diffusion",
                  solver="RK4", spread_conc="random", taxis=False, normalize=False, 
-                 sprinkle_amount=0.01, save=False):
+                 sprinkle_amount=0.001, save=False, print=False, seed_init=None, seed_som=None, 
+                 death_rate_to_som=10, death_rates=None):
+        self.seed_som = seed_som
+        self.seed_init = seed_init
         self.save = save
+        self.print = print
         self.dim = dim
         self.n_dim = len(dim)
         self.model = model
@@ -34,28 +38,32 @@ class Simulation:
         self.t = 0
         self.step_size = step_size
         self.max_t = max_t
-        self.org_names = organisms
+        self.org_names = self.get_org_names(organisms)
         self.taxis = taxis
         self.normalize = normalize
         self.gram_per_cell = gram_per_cell
+        self.death_rate_to_som = death_rate_to_som
         self.spread_conc = spread_conc
         self.sprinkle_amount = sprinkle_amount
-        self.grid_size = self.get_grid_size(gram_per_cell)
-        self.organisms = self.init_organisms(gram_per_cell)
+        self.grid_size = self.get_grid_size()
+        self.organisms = self.init_organisms(death_rates)
         self.growth_rate = self.get_growth_rate()
         self.lifespan = self.get_lifespan()
         self.biomass = self.get_biomass()
-        self.grid = Grid.Grid(dim=self.dim, organisms=organisms,
+        self.grid = Grid.Grid(dim=self.dim, organisms=self.org_names,
                               gram_per_cell=gram_per_cell,
-                              spread_conc=spread_conc, normalize=normalize)
-        self.interaction_matrix = self.init_interaction_matrix(interaction_matrix,
-                                                               gram_per_cell)
+                              spread_conc=spread_conc, normalize=normalize, 
+                              seed_init=seed_init)
+        if seed_som is not None:
+            np.random.seed(seed_som)
+        self.interaction_matrix = self.init_interaction_matrix(interaction_matrix)
         self.dispersal_rates = self.get_dispersal_rates()
         self.SOM_avg = self.get_SOM_avg(gram_per_cell=gram_per_cell)
         if taxis:
             self.trophic_network = self.get_trophic_network()
 
-    def init_interaction_matrix(self, interaction_matrix, gram_per_cell):
+
+    def init_interaction_matrix(self, interaction_matrix):
         """
         if interaction matrix is given, set self.interaction_matrix to it.
         otherwise, stop running.
@@ -65,21 +73,38 @@ class Simulation:
         """
         n = len(self.org_names)
         if interaction_matrix is None:
-            print("Interaction matrix is not given, stopped running.")
-            exit()
+            matrix = self.create_i_matrix()
+            # return matrix
         elif type(interaction_matrix) == list:
             if len(interaction_matrix) == n:
                 temp = [len(interaction_matrix[i]) == n for i in range(n)]
                 if np.all(temp):
-                    print("Initialized interaction matrix successfully.")
+                    if self.print:
+                        print("Initialized interaction matrix successfully.")
                     matrix = np.array(interaction_matrix)
-                    return matrix
+                    # return matrix
         elif isinstance(interaction_matrix, np.ndarray):
             if interaction_matrix.shape == (n,n):
+                matrix = interaction_matrix
+                # return interaction_matrix
+        matrix = matrix / self.gram_per_cell
+        return matrix
 
-                return interaction_matrix
-        print("Interaction matrix is in wrong format, please give a n x n list or numpy array.")
-        exit()
+    def create_i_matrix(self):
+        path = "data/trophic_network.csv"
+        network = pd.read_csv(path, index_col=0)
+        network = network[self.org_names].loc[self.org_names]
+
+        preds = np.sum(network, axis=1).values
+        preds[preds==0] = 1
+        preds = np.multiply(network, 1/preds[:, np.newaxis]) * .8
+
+        prey = np.sum(network, axis=0).values
+        prey[prey==0] = 1
+        prey = np.multiply(network.T, 1/prey[:, np.newaxis]).T * -1
+
+        i_matrix = (preds + prey.T) 
+        return i_matrix.values
 
     def get_trophic_network(self):
         """
@@ -96,19 +121,34 @@ class Simulation:
             for org2 in self.organisms:
                 trophic_network.loc[org1.name, org2.name] = data.loc[org1.name, org2.name]
         return trophic_network
-
-    def init_organisms(self, gram_per_cell):
+    
+    def get_org_names(self, orgs):
+        if orgs is None:
+            path = "data/trophic_network.csv"
+            network = pd.read_csv(path, index_col=0)
+            orgs = network.index.values.tolist()
+        return orgs 
+    
+    def init_organisms(self, death_rates):
         """
         initializes the organisms based on data in data/orgs_per_gram.csv.
         :return: the list of Organism instances.
         """
         orgs = []
+
         data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
         for org in self.org_names:
             dispersal_range = data.loc[org]["disp_range"]
             dispersal_rate = self.calc_dispersal_rate(dispersal_range)
             birth_rate = data.loc[org]["birth_rate"]
-            death_rate = data.loc[org]["death_rate"]
+            if death_rates is None:
+                death_rate = data.loc[org]["death_rate"]
+            else: 
+                # death_rate is a dictionary
+                death_rate = data.loc[org]["death_rate"]
+                for sp in death_rates.keys():
+                    if sp == org:
+                        death_rate = death_rates[sp]
             lifespan = data.loc[org]["lifespan"]
             biomass = data.loc[org]["max_biomass"]
             temp = Organism.Organism(name=org, dispersal_rate=dispersal_rate,
@@ -128,13 +168,13 @@ class Simulation:
                      (2 * self.n_dim))
         return disp_rate
 
-    def get_grid_size(self, gram_per_cell):
+    def get_grid_size(self):
         """
         Calculates the length of a grid cell from the weight of soil in a grid cell.
         :param gram_per_cell: gram of soil per grid cell
         :return: length of grid cell in mm
         """
-        del_x = gram_per_cell ** (1 / 3) * 10
+        del_x = self.gram_per_cell ** (1 / 3) * 10
         return del_x
 
     def get_dispersal_rates(self):
@@ -145,7 +185,8 @@ class Simulation:
         disp_rates = []
         for g in self.organisms:
             disp_rates.append(g.dispersal_rate)
-        print("dispersal rates:", disp_rates)
+        if self.print:
+            print("dispersal rates:", disp_rates)
         return disp_rates
 
     def get_lifespan(self):
@@ -353,11 +394,11 @@ class Simulation:
         that is added.
         :return: the extra SOM, a matrix of shape self.dim.
         """
-        high = 2 * self.SOM_avg * self.sprinkle_amount
+        high = 2 * self.SOM_avg * self.sprinkle_amount * self.step_size
         extra_SOM = np.random.uniform(low=0, high=high, size=self.dim)
         return extra_SOM
 
-    def dying_orgs(self, u):
+    def dying_orgs(self, u, death_rate=None):
         """
         Calculates the biomass of dying organisms. We decided that 1/self.lifespan of
         organisms die during each full time step. So calculate how much of each organism
@@ -369,12 +410,11 @@ class Simulation:
         """
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            death_rate = 1 / (self.lifespan * 10)
+            death_rate = self.step_size / (self.lifespan * self.death_rate_to_som)
         death_rate["SOM"] = 0
 
         # amount of dying organisms per group
         dying = np.array(death_rate).reshape(len(self.org_names),1,1) * u
-        dying = dying * self.step_size
 
         extra_SOM = np.sum(dying, axis=0)
         i_SOM = self.org_names.index("SOM")
@@ -517,33 +557,46 @@ class Simulation:
         plt.tight_layout()
         if self.save:
             plt.savefig(f"{path}/summed.png")
-        # plt.show()
+        plt.close()
 
     def save_results(self, result, result_summed, path):
         """
-        Saves the results of the simulation to the results/ folder. Prints a confirmation
+        Saves the results of the simulation to the results/runs/ folder. Prints a confirmation
         after files are saved.
         :param result: the dataframe containing the concentrations at each time step.
         :param result_avg: the dataframe containing the average concentrations at each
                            time step.
         """
 
-        result.to_csv(f"{path}/results.csv")
-        result_summed.to_csv(f"{path}/results_summed.csv")
-        print("results saved!")
+        result.index = result.index * self.step_size
+        result_summed.index = result_summed.index * self.step_size
+        # result.to_csv(f"{path}/results.csv")
+        # result_summed.to_csv(f"{path}/results_summed.csv")
+        result.to_pickle(f"{path}/results.pkl")
+        result_summed.to_pickle(f"{path}/results_summed.pkl")
+        if self.print:
+            print("results saved!")
 
-    def save_metadata(self, path, runtime):
+    def pretty_print(i_matrix, orgs):
+        i_matrix = pd.DataFrame(data=i_matrix, index=orgs, columns=orgs)
+        return i_matrix.round(2)
+
+    def save_metadata(self, path, runtime, finished_running):
         """
         Saves the important information in a txt file about this simulation run. 
         
         :param path: folder in which metadata is saved. 
         """
+        i = np.where(np.array(self.org_names) == "mites_omni")[0]
+        growth_rate_mites = self.growth_rate[i][0]
+
         f = open(f"{path}/metadata.txt", "w")
         i_matrix = pd.DataFrame(self.interaction_matrix, columns=self.org_names, 
                                 index=self.org_names).round(3)
         text = f"Number of organisms: {len(self.org_names)}. \n" + \
                 f"Organism names: {self.org_names} \n\n" + \
-                f"Interaction matrix:\n {i_matrix.to_string()} \n\n" + \
+                f"Interaction matrix:\n {i_matrix.to_string()} \n" + \
+                f"Mean interaction matrix: {np.mean(i_matrix.values)}\n\n" + \
                 f"Dimension grid: {self.dim} \n" + \
                 f"Gram of soil per grid cell: {self.gram_per_cell} g \n\n" + \
                 f"PDE solver: {self.solver} \n" + \
@@ -553,7 +606,12 @@ class Simulation:
                 f"Model: {self.model} \n" + \
                 f"Taxis: {self.taxis} \n" + \
                 f"Sprinkled amount: {self.sprinkle_amount}\n" + \
-                f"Runtime: {runtime}\n"
+                f"Death rate --> SOM: {self.death_rate_to_som}\n" + \
+                f"Growth rate mites: {growth_rate_mites}\n" + \
+                f"Seed_SOM: {self.seed_som}\n" + \
+                f"Seed_init: {self.seed_init}\n\n" + \
+                f"Runtime: {round(runtime, 2)} seconds\n" + \
+                f"Finished running: {finished_running}"
 
         f.write(text)
         f.close()
@@ -587,33 +645,37 @@ class Simulation:
 
         end = time.time()
         runtime = end - start
-        print("Time:", round(runtime, 2), "seconds. \n\n")
+        if self.print:
+            print("Time:", round(runtime, 2), "seconds. \n\n")
 
         print_t = self.t
+        finished_running = (self.t == self.max_t)
         if np.isnan(self.grid.get_all_concentrations()).any():
             print("Simulation ended early because concentration blew up, at t =", self.t)
             result = result.iloc[0:self.t]
             result_summed = result_summed.iloc[0:self.t]
             print_t = self.t - 1
-        print("---------------------------------------")
-        print(f"initial concentrations:")
-        for org in self.org_names:
-            print(f"sum of {org}:", round(result_summed.iloc[0][org], 2))
-        print(f"\nresults at {print_t}:")
-        for org in self.org_names:
-            print(f"sum of {org}:", round(result_summed.iloc[print_t][org], 2))
+        if self.print:
+            print("---------------------------------------")
+            print(f"initial concentrations:")
+            for org in self.org_names:
+                print(f"sum of {org}:", round(result_summed.iloc[0][org], 2))
+            print(f"\nresults at {print_t}:")
+            for org in self.org_names:
+                print(f"sum of {org}:", round(result_summed.iloc[print_t][org], 2))
 
         date_time = str(datetime.now())
-        path = f"results/res_{len(self.org_names)}_{date_time}"
+        path = f"results/runs/res_{date_time}"
         if self.save:
             os.makedirs(path)
-            self.save_metadata(path, runtime)
-            self.save_results(result, result_summed, path)
+            self.save_metadata(path, runtime, finished_running)
 
         self.plot_summed(result_summed, path)
         # self.plot_gif(result, path)
         # self.plot_spatiotemporal(result)
-        return result, result_summed, self.t
+        if self.save:
+            self.save_results(result, result_summed, path)
+        return result, result_summed, path
 
 
 # orgs = ["prey", "predator"]
@@ -629,7 +691,7 @@ class Simulation:
 #                       [-0.1, 0.05, 0]] # effect on SOM
 # orgs = ["nematodes_root", "mites_omni", "SOM"]
 # sim = Simulation(dim=[50,50], organisms=orgs, interaction_matrix=interaction_matrix,
-#                  gram_per_cell=1, init_conc="data", max_t=100, solver="RK4",
+#                  gram_per_cell=1, max_t=100, solver="RK4",
 #                  model="reaction_diffusion", step_size=0.01, spread_conc="clusters",
 #                  taxis=True)
 
@@ -666,35 +728,9 @@ class Simulation:
 # eigvals,eigvecs = np.linalg.eig(df_imatrix)
 # print(eigvals)
 
-def create_interaction_matrix(n):
-    num_interactions = n * n 
-    num_nonzero = int(np.floor(num_interactions / 2))
-    nonzero = np.random.normal(loc=-1/2, scale=.4, size=num_nonzero)
-    matrix = np.pad(nonzero, (0, num_interactions-num_nonzero))
-    np.random.shuffle(matrix)
-    matrix = np.reshape(matrix, (n,n))
-    return matrix.tolist()
 
-def create_i_matrix_2(orgs=None):
-    network = pd.read_csv('/Users/mariekeromeijn/Documents/Universiteit/Master/Master Thesis/Code/data/trophic_network.csv', index_col=0)
-    if orgs == None:
-        orgs = network.index.values.tolist()
-    network = network[orgs].loc[orgs]
 
-    preds = np.sum(network, axis=1).values
-    preds[preds==0] = 1
-    preds = np.multiply(network, 1/preds[:, np.newaxis]) * .8
 
-    prey = np.sum(network, axis=0).values
-    prey[prey==0] = 1
-    prey = np.multiply(network.T, 1/prey[:, np.newaxis]).T * -1
-
-    i_matrix = (preds + prey.T) 
-    return i_matrix.values.tolist(), orgs
-
-def pretty_print(i_matrix, orgs):
-    i_matrix = pd.DataFrame(data=i_matrix, index=orgs, columns=orgs)
-    print(i_matrix.round(2))
 
 
 # # PRED-PREY WITH NORMALIZING DOES NOT WORK!
@@ -711,20 +747,15 @@ def pretty_print(i_matrix, orgs):
 #                       [0, 0, 0, -1, 0.5],     # effect on fungi
 #                       [0, -1, 0.5, 0, 0],               # effect on springtails
 #                       [-1, 0, -1, 0, 0]]               # effect on SOM
-orgs = ["nematodes_root", "mites_omni", "fungi", "springtails", "SOM"]
+# orgs = ["nematodes_root", "mites_omni", "fungi", "springtails", "SOM"]
 
-interaction_matrix, orgs = create_i_matrix_2()
-pretty_print(interaction_matrix, orgs)
+# interaction_matrix, orgs = create_i_matrix()
+# pretty_print(interaction_matrix, orgs)
 
-
-sim = Simulation(dim=[20, 20], organisms=orgs, interaction_matrix=interaction_matrix,
-                 gram_per_cell=1, max_t=30, solver="RK4",
-                 model="reaction_diffusion", step_size=0.1, spread_conc="random",
-                 taxis=True, normalize=False, sprinkle_amount=0.01, save=True)
-
-
-
-
-
-
-res, res_avg, final_t = sim.run()
+# dt = 1
+# np.random.seed(0)
+# sim = Simulation(dim=[20,20], 
+#                     gram_per_cell=1/8, max_t=int(365/dt), solver="RK4",
+#                     model="reaction_diffusion", step_size=dt, spread_conc="random",
+#                     taxis=True, normalize=False, sprinkle_amount=0.0001, save=True)
+# sim.run()
