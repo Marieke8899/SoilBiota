@@ -8,12 +8,12 @@ import scipy.stats as stats
 
 
 class Grid:
-    def __init__(self, dim, organisms, gram_per_cell, spread_conc, normalize):
+    def __init__(self, dim, organisms, gram_per_cell, spread_conc, normalize, seed_init):
         self.dim = dim
         self.organisms = organisms
         self.gram_per_cell = gram_per_cell
         self.grid = self.init_grid()
-        self.init_cells(spread_conc, normalize)
+        self.init_cells(spread_conc, normalize, seed_init)
 
     def init_grid(self):
         """
@@ -57,7 +57,7 @@ class Grid:
         :param data: data set containing avg, biomass, etc.
         :return: numpy array of size self.dim containing concentrations
         """
-        print("start with clusters for ", org)
+        # print("start with clusters for ", org)
         try:
             avg = data.loc[org]['mean']
         except KeyError:
@@ -86,7 +86,7 @@ class Grid:
 
         sd_per_cluster = [calc_sd(x, org) for x in n_per_cluster]
         n_samples = np.prod(self.dim) * 10
-        X, y = make_blobs(n_samples=n_samples, n_features=self.dim,
+        X, y = make_blobs(n_samples=n_samples, n_features=len(self.dim),
                           centers=centers, cluster_std=sd_per_cluster)
         X = np.rint(X).astype(int)
         X = np.mod(X, self.dim)
@@ -181,11 +181,16 @@ class Grid:
 
         return conc_org
 
-    def init_cells(self, spread_conc, normalize):
+    def init_cells(self, spread_conc, normalize, seed_init):
         """
         initializes the cells in the grid. The initial concentrations are determined
         using the data in data/orgs_per_gram.csv. The initialization depends on the
-        variable spread_conc.
+        variable spread_conc:
+        - uniform: uniform between 0 and 2 * avg
+        - clusters: clustered initialization
+        - random: according to lognormal distribution
+        - split: half of grid 2 * avg, other half 0
+        - test: only 2 cells with positive concentration
         Finally, the concentrations are normalized such that the sum of the
         concentrations over all cells over all organisms is equal to 1.
         :param spread_conc: method used for initializing the concentrations.
@@ -193,6 +198,9 @@ class Grid:
         data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
         data["mean"] = self.gram_per_cell * data["mean"] * data["max_biomass"]
         data["sd"] = self.gram_per_cell * data["sd"] * data["max_biomass"]
+
+        if seed_init is not None:
+            np.random.seed(seed_init)
 
         concentrations = {}
         for org in self.organisms:
@@ -237,7 +245,7 @@ class Grid:
             all_conc = all_conc / total_conc
 
         self.set_all_concentrations(all_conc)
-        print("Initialized grid concentrations successfully.")
+        # print("Initialized grid concentrations successfully.")
 
     def get_cell(self, loc):
         """
