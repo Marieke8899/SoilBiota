@@ -126,8 +126,8 @@ class Clusters:
     
 start = time()
 
-# c = Clusters("results/runs_vip/res_100x100_100steps_clusters")
-# c.run()
+c = Clusters("results/runs_vip/res_100x100_100steps_clusters")
+c.run()
 
 n_clusters = pd.read_csv("results/clustering/n_clusters.csv", index_col=0)
 n_clusters.plot()
