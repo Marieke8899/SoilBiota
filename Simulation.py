@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 import warnings
 import multiprocessing as mp
+import shutil
 
 # from scipy.sparse.csgraph import laplacian
 
@@ -24,7 +25,7 @@ from tqdm import tqdm
 class Simulation:
     def __init__(self, dim, gram_per_cell=1/8, organisms=None, interaction_matrix=None,
                  step_size=1, max_t=365, model="reaction_diffusion",
-                 solver="RK4", spread_conc="random", taxis=False, normalize=False, 
+                 solver="RK4", spread_conc="random", taxis=True, normalize=False, 
                  sprinkle_amount=0.001, save=False, print=False, seed_init=None, seed_som=None, 
                  death_rate_to_som=10, death_rates=None):
         self.seed_som = seed_som
@@ -664,9 +665,14 @@ class Simulation:
             for org in self.org_names:
                 print(f"sum of {org}:", round(result_summed.iloc[print_t][org], 2))
 
-        date_time = str(datetime.now())
-        path = f"results/runs/res_{date_time}"
-        if self.save:
+        if self.save != False:
+            if isinstance(self.save, bool):
+                date_time = str(datetime.now())
+                path = f"results/runs/res_{date_time}"
+            else: 
+                path = self.save
+            if os.path.exists(path):
+                shutil.rmtree(path)
             os.makedirs(path)
             self.save_metadata(path, runtime, finished_running)
 
