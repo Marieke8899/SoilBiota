@@ -1,7 +1,6 @@
 import Simulation as Simulation
 import numpy as np
 import pandas as pd
-from lintsampler import LintSampler
 from scipy.interpolate import RegularGridInterpolator
 import math
 from time import time

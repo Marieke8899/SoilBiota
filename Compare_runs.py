@@ -6,6 +6,8 @@ import pickle
 import matplotlib.colors as mcolors
 import time
 import scipy.stats as stats
+from matplotlib.widgets import Slider
+
 
 import warnings
 warnings.filterwarnings("ignore")
