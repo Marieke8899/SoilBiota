@@ -991,9 +991,9 @@ file_p = open('results/sensitivity_analysis/paths_sa/paths.txt', 'w')
 
 # ANALYZE SIMULATIONS
 # analyze_dt(file_p)
-# analyze_SOM(file_p)
+analyze_SOM(file_p)
 # analyze_i_matrix(file_p)
-analyze_initial(file_p)
+# analyze_initial(file_p)
 # analyze_death_rate_som(file_p)
 # analyze_mites(file_p)
 
