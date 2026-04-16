@@ -252,6 +252,7 @@ def plot_all_diffs(all_diffs, name):
     ax.set_xlabel("Days")
     ax.set_ylabel("MSE")
     ax.set_title("MSE")
+    plt.ticklabel_format(style='sci', axis='y', scilimits=(0,0))
     ax.legend(title="c", loc="best")
     plt.tight_layout()
     plt.savefig(f"results/sensitivity_analysis/figures_sa/{name}.png")
@@ -649,19 +650,21 @@ def analyze_i_matrix(file_p, cs=None):
         txt = f"c={c}, n={n}: {paths[k]}\n"
         file_p.write(txt)
 
-    # # no noise:
-    # txt = ""
-    # for c in cs:
-    #     if f"c={float(c)}" in summed_runs.keys():
-    #         run = summed_runs[f"c={float(c)}"]
-    #         survived = survival(run)
-    #         mu = (9 * c - 9) / 100
-    #         txt += f"c = {c}\n" \
-    #             f"mu = {mu}\n" \
-    #             f"survived: {len(survived)} \n {survived}\n\n"
+    # no noise:
+    txt = ""
+    for c in cs:
+        if c == 1.3:
+            print("hi!")
+        if f"c={float(c)}" in summed_runs.keys():
+            run = summed_runs[f"c={float(c)}"]
+            survived = survival(run)
+            mu = (9 * c - 9) / 100
+            txt += f"c = {c}\n" \
+                f"mu = {mu}\n" \
+                f"survived: {len(survived)} \n {survived}\n\n"
             
-    # with open("results/sensitivity_analysis/results_sa/survived_mus.txt", "w") as f:
-    #     f.write(txt)
+    with open("results/sensitivity_analysis/results_sa/survived_mus.txt", "w") as f:
+        f.write(txt)
 
     # noise: 
     all_diffs = {}
@@ -674,6 +677,7 @@ def analyze_i_matrix(file_p, cs=None):
 
     all_diffs = pd.read_pickle('results/sensitivity_analysis/results_sa/MSE_noise_imatrix.pickle')
     all_diffs.pop("c=1.5")
+    all_diffs.pop("c=1.3")
     plot_all_diffs(all_diffs, name="noise_i_matrix")
 
     mse = all_diffs
@@ -688,13 +692,44 @@ def analyze_i_matrix(file_p, cs=None):
     plt.xlabel("Days")
     plt.ylabel("MSE")
     plt.title("MSE")
-    
+    plt.ticklabel_format(style='sci', axis='y', scilimits=(0,0))
+    plt.savefig("results/sensitivity_analysis/figures_sa/avg_mse_noise_imatrix.png")
+
     mse = pd.read_pickle('results/sensitivity_analysis/results_sa/MSE_noise_imatrix.pickle')
     for key in mse.keys():
-        row = mse[key].iloc[0]
-        print(f"runs finished for {key}: {len(row.index)}")
+        try:
+            row = mse[key].iloc[0]
+            print(f"runs finished for {key}: {len(row.index)}")
+        except IndexError:
+            None
+    
+    # # RMSE: 
+    # all_rmse = {}
+    # for c in cs: 
+    #     rmse = RMSE_results(all_runs[f"c={float(c)}"])
+    #     all_rmse[f"c={c}"] = rmse
+    
+    # with open('results/sensitivity_analysis/results_sa/RMSE_noise_imatrix.pickle', 'wb') as handle:
+    #     pickle.dump(all_rmse, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
-    plt.savefig("results/sensitivity_analysis/figures_sa/avg_mse_noise_imatrix.png")
+    # all_rmse = pd.read_pickle('results/sensitivity_analysis/results_sa/RMSE_noise_imatrix.pickle')
+    # all_rmse.pop("c=1.5")
+    # plot_all_diffs(all_rmse, name="rmse_noise_i_matrix")
+
+    # rmse = all_rmse
+    # avg_rmse = pd.DataFrame(columns=rmse.keys(), index=rmse['c=0'].index)
+    # # sd_mse = pd.DataFrame(columns=mse.keys(), index=mse['c=0'].index)
+
+    # for key in rmse.keys():
+    #     avg_rmse[key] = rmse[key].mean(axis=1)
+    #     # sd_mse[key] = mse[key].std(axis=1)
+    
+    # avg_rmse.plot()
+    # plt.xlabel("Days")
+    # plt.ylabel("RMSE")
+    # plt.title("RMSE")
+    # plt.savefig("results/sensitivity_analysis/figures_sa/avg_rmse_noise_imatrix.png")
+
 
 def open_MSE_noise_imatrix():
     with open('results/sensitivity_analysis/results_sa/MSE_noise_imatrix.pickle', 'rb') as handle:
@@ -955,9 +990,9 @@ file_p = open('results/sensitivity_analysis/paths_sa/paths.txt', 'w')
 # runs_analysis_mites(num_seeds=10)
 
 # ANALYZE SIMULATIONS
-analyze_dt(file_p)
-analyze_SOM(file_p)
-analyze_i_matrix(file_p)
+# analyze_dt(file_p)
+# analyze_SOM(file_p)
+# analyze_i_matrix(file_p)
 analyze_initial(file_p)
 # analyze_death_rate_som(file_p)
 # analyze_mites(file_p)
