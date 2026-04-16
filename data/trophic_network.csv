@@ -1,0 +1,11 @@
+,SOM,bacteria,fungi,nematodes_root,nematodes_bact,nematodes_fungi,nematodes_omni,mites_fungi,mites_omni,springtails
+SOM,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+bacteria,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+fungi,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+nematodes_root,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+nematodes_bact,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+nematodes_fungi,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+nematodes_omni,0.0,1.0,0.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0
+mites_fungi,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+mites_omni,0.0,0.0,0.0,1.0,1.0,1.0,1.0,1.0,0.0,1.0
+springtails,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
