@@ -655,8 +655,6 @@ def analyze_i_matrix(file_p, cs=None):
     # no noise:
     txt = ""
     for c in cs:
-        if c == 1.3:
-            print("hi!")
         if f"c={float(c)}" in summed_runs.keys():
             run = summed_runs[f"c={float(c)}"]
             survived = survival(run)
@@ -992,12 +990,12 @@ file_p = open('results/sensitivity_analysis/paths_sa/paths.txt', 'w')
 # runs_analysis_mites(num_seeds=10)
 
 # ANALYZE SIMULATIONS
-# analyze_dt(file_p)
+analyze_dt(file_p)
 analyze_SOM(file_p)
-# analyze_i_matrix(file_p)
-# analyze_initial(file_p)
-# analyze_death_rate_som(file_p)
-# analyze_mites(file_p)
+analyze_i_matrix(file_p)
+analyze_initial(file_p)
+analyze_death_rate_som(file_p)
+analyze_mites(file_p)
 
 
 end = time.time()
