@@ -57,7 +57,7 @@ class Clusters:
         
         return expanded_X
     
-    def convert_back(self, c):
+    def convert_back(self, c, X):
 
         # calculate num clusters in extended, and number of points per cluster
         n_clusters = c.labels_.max() + 1
@@ -86,25 +86,41 @@ class Clusters:
         labels = pd.DataFrame({"label_1": label_1, "label_2": label_2, "label_3": label_3})
         labels['all_labels']= labels.values.tolist()
         labels["best"] = labels["all_labels"].apply(max_cluster_size)
-        return np.array(labels["best"])
+        best = list(labels['best'])
+
+        og_labels = pd.DataFrame({"original": c.labels_, "best": best+best+best, "points": list(X)}, dtype=object)
+        temp = list(range(num_points))
+        og_labels['n'] = temp + temp + temp
+        og_labels = og_labels[og_labels['best'] >= 0]
+        og_labels = og_labels[og_labels['original'] == og_labels['best']]
+        og_labels = og_labels.drop_duplicates(subset="n", keep="first")
+        og_labels = og_labels.groupby(['original'])['points'].apply(list)
+
+        clusters = og_labels.to_dict()
+        
+        return np.array(labels["best"]), clusters
 
     def get_clusters(self, data):
         clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
+        points_clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
 
         for org in data.columns:
             for t in data.index:
                 X = data.iloc[t][org]
                 X_expanded = self.expand_X(X)
                 c = DBSCAN(eps=3, min_samples=10).fit(X_expanded)
-                if t == 90:
+                if t == 90 and org == "nematodes_bact":
                     print("hi!")
-                c = self.convert_back(c)
+                c, points_in_c = self.convert_back(c, X_expanded)
                 clusters.loc[t, org] = c
+                points_clusters.at[t, org] = points_in_c
+                # ind = pd.MultiIndex.from_arrays([X_expanded[:,0], X_expanded[:,1]])
+                # s = pd.Series(np.array(all_labels["original"]), index=ind)
+                # all_clusters.at[t, org] = s
 
-                
                 if t == 90:
                     self.plot_clusters(c, X, org, f"clusters_{org}_t={t}")
-        return clusters
+        return clusters, points_clusters
 
     def plot_points(self, samples):
         fig, axes = plt.subplots(1,1, figsize=(10, 5))
@@ -165,7 +181,7 @@ class Clusters:
         for org in data.columns:
             for t in data.index:
                 c = data.loc[t, org]
-                count = c.labels_.max() + 1
+                count = c.max() + 1
                 n_clusters.loc[t, org] = count
 
         n_clusters.to_csv("results/clustering/results/n_clusters.csv")
@@ -177,14 +193,83 @@ class Clusters:
         plt.ylabel("# clusters")
         plt.savefig("results/clustering/figures/n_clusters.png")
 
+    def characterize_clusters(self, clusters):
+        index = pd.MultiIndex.from_product([list(clusters.index), list(clusters.columns)], names=('t', 'org'))
+        res = pd.DataFrame(index=index, columns=["center", "n", "avg_n", "num_clusters"])
+        for t in clusters.index:
+            for org in clusters.columns: 
+                c = clusters.at[t, org]
+                centers = []
+                ns = []
+                for k in c.keys():
+                    points = np.array(c[k])
+                    center = points.mean(axis=0)
+                    centers.append(center)
+
+                    n = len(points)        
+                    ns.append(n)
+
+                if len(ns) > 0:
+                    avg_n = np.mean(ns)
+                else:
+                    avg_n = 0
+                num_clusters = len(ns)
+
+                res.loc[(t, org), "center"] = centers
+                res.loc[(t, org), "n"] = ns
+                res.loc[(t, org), "avg_n"] = avg_n
+                res.loc[(t, org), "num_clusters"] = num_clusters
+        
+        return res
+    
+
+
     def run(self):
-        print("start making points")
-        point_data = self.make_point_data()
-        print("start making clusters")
-        clusters = self.get_clusters(point_data)
-        print("start counting clusters")
-        n_clusters = self.count_clusters(clusters)
-        self.plot_n_clusters(n_clusters)
+        # print("start making points")
+        # point_data = self.make_point_data()
+        # print("start making clusters")
+        # clusters, all_clusters = self.get_clusters(point_data)
+
+        # all_clusters.to_pickle("results/clustering/results/cluster_points.pkl")
+
+        # all_clusters = pd.read_pickle("results/clustering/results/cluster_points.pkl")
+
+        # print("start characterizing clusters")
+        # char_clusters = self.characterize_clusters(all_clusters)
+        # char_clusters.to_pickle("results/clustering/results/cluster_characteristics.pkl")
+
+        char_clusters = pd.read_pickle("results/clustering/results/cluster_characteristics.pkl")
+        print(char_clusters)
+
+        fig, ax = plt.subplots()
+
+        for org in char_clusters.loc[0].index:
+            data = char_clusters.loc[(slice(None), org), :]
+            data = data.reset_index(drop=True)
+            ax.plot(data["num_clusters"], label=org)
+        
+        plt.legend()
+        plt.title("Number of clusters per organism")
+        plt.ylabel("Clusters")
+        plt.xlabel("Days")
+        plt.savefig("results/clustering/figures/n_clusters.png")
+
+        fig, ax = plt.subplots()
+
+        for org in char_clusters.loc[0].index:
+            data = char_clusters.loc[(slice(None), org), :]
+            data = data.reset_index(drop=True)
+            ax.plot(data["avg_n"], label=org)
+        
+        plt.legend()
+        plt.title("Average number of point s per cluster")
+        plt.ylabel("Number of points")
+        plt.xlabel("Days")
+        plt.savefig("results/clustering/figures/avg_points.png")
+
+        # print("start counting clusters")
+        # n_clusters = self.count_clusters(clusters)
+        # self.plot_n_clusters(n_clusters)
 
         
 
