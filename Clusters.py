@@ -7,6 +7,15 @@ from time import time
 import matplotlib.pyplot as plt
 from sklearn.cluster import DBSCAN
 from matplotlib.colors import LinearSegmentedColormap
+from sklearn.decomposition import PCA
+import scipy.stats as stats 
+from scipy.spatial import ConvexHull
+import os
+import glob
+from pathlib import Path
+import shutil
+from pointpats import PointPattern, PoissonPointProcess, as_window, G, F, J, K, L, Genv, Fenv, Jenv, Kenv, Lenv
+
 
 
 class Clusters:
@@ -14,39 +23,113 @@ class Clusters:
         self.path = path
         self.results = pd.read_pickle(self.path + "/results.pkl")
         self.dim = self.get_dim()
-        # self.dim = [100, 100] # TODO: what is dim?
+        self.org_names = list(self.results.columns)
+        self.epsilon = self.get_epsilon()
 
     def get_dim(self):
+        """
+        Returns dimension of the data self.results. 
+        """
         dim = list(self.results.iloc[0,0].shape)
         return dim
 
+    def get_epsilon(self):
+        """
+        Returns a list of values of epsilon for DBSCAN, which is the dispersal range. 
+        """
+        orgs_per_gram = pd.read_csv("data/orgs_per_gram.csv", index_col=0).loc[self.org_names]
+        epsilon = orgs_per_gram["disp_range"]
+        epsilon.at["SOM"] = 1
+        return epsilon        
+
+    def to_agents(self, data):
+        """
+        For each time step and organism, it returns the number of agents in each grid cell. 
+        It converts the biomass in each cell to the number of agents. 
+
+        :param data: dataframe containing the results for each t and org, where a value
+        is a 2d array in the shape self.dim. 
+        """
+        orgs_per_gram = pd.read_csv("data/orgs_per_gram.csv", index_col=0).loc[self.org_names]
+        max_biomass = orgs_per_gram["max_biomass"]
+        n_per_agent = orgs_per_gram["n_per_agent"]
+        num_indivs = data.divide(max_biomass, axis=1).map(np.sum)
+        num_agents = num_indivs.divide(n_per_agent)
+        return num_agents
+
     def make_point_data(self):
-        nx, ny = self.dim
+        """
+        Makes point data from self.results. 
+        For each t and org:
+            - calculates the number of points (number of agents)
+            - calculates the pdf (data / total concentration)
+            - calculates entropy of the pdf
+            - if entropy <= 0.95:       (--> close to uniformly distributed)
+                - generates point data
+            - else:
+                - point data = []
+        """
         data = self.results
+        num_agents = self.to_agents(data)
 
         point_data = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
+        entropy = pd.DataFrame(index=data.index, columns=data.columns)
+        chi_squared_pdf = pd.DataFrame(index=data.index, columns=data.columns)
+        chi_squared_points = pd.DataFrame(index=data.index, columns=data.columns)
+        ind_dispersion = pd.DataFrame(index=data.index, columns=data.columns)
+
 
         for org in data.columns:
             for t in data.index:
-                conc = data.iloc[t][org]
+                conc = data.loc[t][org]
                 total_conc = conc.sum()
-                n_points = int(nx * ny * total_conc / 100)    # number of points depends on the concentrations
+                n_points = int(num_agents.loc[t][org]/10)   # TODO: divided by 10 for now because takes too long
                 pdf = conc / total_conc
 
+                H = stats.entropy(pdf.flatten()) / np.log(np.prod(self.dim))
+                entropy.loc[t, org] = H
+                
+                chi = stats.chisquare(f_obs=conc.flatten()).pvalue
+                chi_squared_pdf.loc[t, org] = chi
+
+
+                sample_var = np.var(conc)
+                mean = np.mean(conc)
+                ind_d = sample_var / mean
+                ind_dispersion.loc[t, org] = ind_d
+                # if H <= 0.95:
+                # if ind_d > 0.001:
                 prob_flat = pdf.ravel()
 
                 indices = np.random.choice(len(prob_flat), size=n_points, p=prob_flat)
                 rows, cols = np.unravel_index(indices, pdf.shape)
 
                 samples = np.column_stack((rows, cols))
+
+                # points = np.zeros(self.dim)
+                # for s in samples:
+                #     points[s] += 1
                 samples = np.column_stack((
                     cols + np.random.rand(len(cols)),
                     rows + np.random.rand(len(rows))))  
                 
+                # chi = stats.chisquare(f_obs=points.flatten()).pvalue
+                # chi_squared_points.loc[t, org] = chi
+
+                # else:
+                #     samples = []
+
                 point_data.loc[t, org] = samples
-        return point_data
+        return point_data, entropy, chi_squared_pdf, ind_dispersion
     
     def expand_X(self, X):
+        """
+        Copies the points in X to the right by (self.dim[0], 0) and above
+        by (0, self.dim[1]). 
+
+        :param X: a 2D array containing coordinates of points. 
+        :return: a 2D array containing 3x as many points. 
+        """
         expanded_X = X
 
         for i in range(2):
@@ -57,7 +140,23 @@ class Clusters:
         
         return expanded_X
     
-    def convert_back(self, c, X):
+    def convert_back(self, c, X, min_samples):
+        """
+        Converts the points data X back. 
+        Returns the clusters, where each point that was connected to a cluster gets 
+        linked to its biggest cluster. This ensures that each cluster is in its original 
+        shape, so if a cluster is on the boundary, the points of the cluster are in 
+        the blobby shape. It does not guarantee that each point is within self.dim. 
+        It also checks whether clusters are at least size min_samples, deletes if smaller. 
+
+        :param c: cluster labels given by DBSCAN. 
+        :param X: point data of expanded data. 
+        :param min_samples: minimum cluster size. 
+        :returns: 
+            - The best labels of the original point data. A 2D array containing the labels. 
+            - The clusters as described above, so a dictionary where the keys are the 
+            number of the cluster, and the values are the points in the cluster. 
+        """
 
         # calculate num clusters in extended, and number of points per cluster
         n_clusters = c.labels_.max() + 1
@@ -96,33 +195,66 @@ class Clusters:
         og_labels = og_labels.drop_duplicates(subset="n", keep="first")
         og_labels = og_labels.groupby(['original'])['points'].apply(list)
 
+        for i in og_labels.index:   # TODO: check with Clara and Doina if this is okay. 
+            if len(og_labels.loc[i]) < min_samples:
+                og_labels = og_labels.drop(i)
+
         clusters = og_labels.to_dict()
         
         return np.array(labels["best"]), clusters
 
     def get_clusters(self, data):
-        clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
+        """
+        Makes the clusters using DBSCAN. Per t and org: 
+            - expands the point data (X_expanded)
+            - calculates clusters on X_expanded
+            - convert clusters back
+
+        :param data: original point data. 
+        :returns: a dataframe containing per t and org a dictionary of the clusters. 
+        """
+
+        # clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
         points_clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
 
+        files = glob.glob('results/clustering/figures/clusters/*')
+        for f in files:
+            shutil.rmtree(f)
+
         for org in data.columns:
+            print(f"\tStarting {org} now!")
             for t in data.index:
                 X = data.iloc[t][org]
-                X_expanded = self.expand_X(X)
-                c = DBSCAN(eps=3, min_samples=10).fit(X_expanded)
-                if t == 90 and org == "nematodes_bact":
-                    print("hi!")
-                c, points_in_c = self.convert_back(c, X_expanded)
-                clusters.loc[t, org] = c
-                points_clusters.at[t, org] = points_in_c
+                # if type(X) is not float:
+                if len(X) > 0:
+                    X_expanded = self.expand_X(X)
+                    eps = self.epsilon[org]
+                    min_samples = 10
+                    c = DBSCAN(eps=eps, min_samples=min_samples).fit(X_expanded)
+                    c, points_in_c = self.convert_back(c, X_expanded, min_samples)
+                # if t == 90 and org == "mites_fungi":
+                #     print("hi!")
+                # for k in points_in_c.keys():
+                #     l = len(points_in_c[k])
+                #     if l < 10:
+                #         print("help something's wrong")
+                #         c = DBSCAN(eps=eps, min_samples=10).fit(X_expanded)
+                #         c, points_in_c = self.convert_back(c, X_expanded)
+                # clusters.loc[t, org] = c
+                    points_clusters.at[t, org] = points_in_c
                 # ind = pd.MultiIndex.from_arrays([X_expanded[:,0], X_expanded[:,1]])
                 # s = pd.Series(np.array(all_labels["original"]), index=ind)
                 # all_clusters.at[t, org] = s
 
-                if t == 90:
+                    # if t == 90:
+                        # print(f"saving clusters for t = 90 for {org}")
                     self.plot_clusters(c, X, org, f"clusters_{org}_t={t}")
-        return clusters, points_clusters
+        return points_clusters
 
     def plot_points(self, samples):
+        """
+        Plots point data in samples. 
+        """
         fig, axes = plt.subplots(1,1, figsize=(10, 5))
 
         axes.scatter(
@@ -142,6 +274,12 @@ class Clusters:
         plt.show()
 
     def plot_clusters(self, labels, X, org, name=None):
+        """
+        Plots the clusters. Plots the point data and gives each point
+        a color related to its cluster. The noise points are grey. 
+        Saves the plot with name. 
+        """
+
         fig, ax = plt.subplots(figsize=(6, 6))
 
         noise_mask = labels == -1
@@ -173,9 +311,14 @@ class Clusters:
         if name is None:
             plt.show()
         else: 
-            plt.savefig(f"results/clustering/figures/clusters/{name}.png")
+            folder = f"results/clustering/figures/clusters/{org}"
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            plt.savefig(f"results/clustering/figures/clusters/{org}/{name}.png")
 
     def count_clusters(self, data):
+        """
+        Counts the number of clusters per t and org. 
+        """
         n_clusters = pd.DataFrame(index=data.index, columns=data.columns)
 
         for org in data.columns:
@@ -188,26 +331,61 @@ class Clusters:
         return n_clusters
     
     def plot_n_clusters(self, n_clusters):
+        """
+        Plots the number of clusters per org over time. 
+        """
         n_clusters.plot()
         plt.xlabel("Days")
         plt.ylabel("# clusters")
         plt.savefig("results/clustering/figures/n_clusters.png")
 
     def characterize_clusters(self, clusters):
+        """
+        Calculates and saves data on the clusters:
+            - number of clusters
+            - number of points per cluster
+                - average
+            - aspect ratio per cluster
+                - mean
+                - max
+            - density
+                - min
+                - max
+                - mean
+            - center of clusters
+
+        :param clusters: dataframe containing per t and org a dictionary of the clusters. 
+        :return: res, a dataframe with multi index (time and org), containing data on clusters. 
+        """
         index = pd.MultiIndex.from_product([list(clusters.index), list(clusters.columns)], names=('t', 'org'))
-        res = pd.DataFrame(index=index, columns=["center", "n", "avg_n", "num_clusters"])
+        res = pd.DataFrame(index=index, columns=["center", "n", "avg_n", "num_clusters", 
+                                                 "aspect_ratio", "max_aspect_ratio", "mean_aspect_ratio", 
+                                                 "density", "min_density", "max_density", "mean_density"])
+        
         for t in clusters.index:
             for org in clusters.columns: 
                 c = clusters.at[t, org]
                 centers = []
                 ns = []
-                for k in c.keys():
-                    points = np.array(c[k])
-                    center = points.mean(axis=0)
-                    centers.append(center)
+                pca_ratios = []
+                densities = []
+                if not pd.isnull(c):
+                    for k in c.keys():
+                        points = np.array(c[k])
+                        center = points.mean(axis=0)
+                        center = [center[i] % self.dim[i] for i in range(len(center))]
+                        centers.append(center)
 
-                    n = len(points)        
-                    ns.append(n)
+                        n = len(points)        
+                        ns.append(n)
+
+                        pca_ratio = self.pca(points)
+                        pca_ratios.append(pca_ratio)
+
+                        density = self.density(points)
+                        densities.append(density)
+
+                    
 
                 if len(ns) > 0:
                     avg_n = np.mean(ns)
@@ -219,27 +397,137 @@ class Clusters:
                 res.loc[(t, org), "n"] = ns
                 res.loc[(t, org), "avg_n"] = avg_n
                 res.loc[(t, org), "num_clusters"] = num_clusters
+                res.loc[(t, org), "aspect_ratio"] = pca_ratios
+                res.loc[(t, org), "density"] = densities
         
+        # res["max_aspect_ratio"] = res["aspect_ratio"].apply(lambda x: max(x) if type(x) is not float and len(x) > 0 else 0)
+        # res["mean_aspect_ratio"] = res["aspect_ratio"].apply(lambda x: np.mean(x) if type(x) is not float and len(x) > 0 else 0)
+        
+        res["max_aspect_ratio"] = res["aspect_ratio"].apply(lambda x: max(x) if len(x) > 0 else 0)
+        res["mean_aspect_ratio"] = res["aspect_ratio"].apply(lambda x: np.mean(x) if len(x) > 0 else 0)
+
+        res["min_density"] = res["density"].apply(lambda x: min(x) if len(x) > 0 else 0)
+        res["max_density"] = res["density"].apply(lambda x: max(x) if len(x) > 0 else 0)
+        res["mean_density"] = res["density"].apply(lambda x: np.mean(x) if len(x) > 0 else 0)
         return res
     
+    def pca(self, points):
+        """
+        Performs principle component analysis on the points in points. 
 
+        :param points: A 2d array containing points in a cluster. 
+        :returns: aspect ratio (the ratio between lambda_1 and lambda_2)
+        """
+        pca = PCA(n_components=2) 
+        pca.fit(points)
+
+        # eig_vecs = pca.components_
+        eig_vals = pca.explained_variance_
+        ratio = eig_vals[0] / eig_vals[1]
+        return ratio
+
+    def density(self, points):
+        """
+        Calculates the density of the points in points. 
+        Divides the number of points by the area of the convex hull. 
+
+        :param points: A 2d array containing points in a cluster. 
+        :returns: the density. 
+        """
+        ch = ConvexHull(points)
+        area = ch.area
+        density = points.shape[0] / area
+        return density
+
+
+
+
+    # def entropy(self, points):
+    #     points = np.floor(points)
+    #     unique, counts = np.unique(points, axis=0, return_counts=True)
+        
+    #     total_points = points.shape[0]
+    #     entropy = 0
+    #     for count in counts:
+    #         p_cell = count / total_points
+    #         temp = -p_cell * np.log(p_cell)
+    #         entropy += temp
+    #     entropy = entropy / np.log(np.prod(self.dim))
+    #     return entropy
+
+    # def entropy_all(self, data):
+    #     entropy = pd.DataFrame(columns=data.columns, index=data.index)
+    #     for org in data.columns:
+    #         for t in data.index:
+    #             points = data.loc[t, org]
+    #             H = self.entropy(points)
+    #             entropy.loc[t, org] = H
+    #     return entropy
+
+    # def plot_lines(self, data, name):
+    #     fig, ax = plt.subplots()
+
+    #     for org in data.loc[0].index:
+    #         to_plot = data.loc[(slice(None), org), :]
+    #         to_plot = to_plot.reset_index(drop=True)
+    #         ax.plot(to_plot["avg_n"], label=org)
+        
+    #     plt.legend()
+    #     if name == "avg_points":
+    #         plt.title("Average number of point s per cluster")
+    #         plt.ylabel("Number of points")
+    #     elif name == "n_clusters":
+    #         plt.title("Number of clusters per organism")
+    #         plt.ylabel("Clusters")
+    #     elif name == "max_aspect_ratio":
+    #         plt.title("Maximum aspect ratio")
+    #         plt.ylabel("Aspect ratio")
+    #     elif name == "avg_aspect_ratio":
+    #         plt.title("Average aspect ratio")
+    #         plt.ylabel("Aspect ratio")   
+    #     plt.xlabel("Days")
+    #     plt.savefig(f"results/clustering/figures/{name}.png")
 
     def run(self):
-        # print("start making points")
-        # point_data = self.make_point_data()
-        # print("start making clusters")
-        # clusters, all_clusters = self.get_clusters(point_data)
+        print("start making points")
+        point_data, entropy, chi_squared_pdf, ind_dispersion = self.make_point_data()
+        # entropy = self.entropy_all(point_data)
 
-        # all_clusters.to_pickle("results/clustering/results/cluster_points.pkl")
+        entropy.plot()
+        plt.legend()
+        plt.savefig("results/clustering/figures/entropy.png")
+        entropy.to_csv("results/clustering/results/entropy.csv")
 
-        # all_clusters = pd.read_pickle("results/clustering/results/cluster_points.pkl")
+        chi_squared_pdf.plot()
+        plt.legend()
+        plt.savefig("results/clustering/figures/chi_squared_pdf.png")
+        chi_squared_pdf.to_csv("results/clustering/results/chi_squared_pdf.csv")
 
-        # print("start characterizing clusters")
-        # char_clusters = self.characterize_clusters(all_clusters)
-        # char_clusters.to_pickle("results/clustering/results/cluster_characteristics.pkl")
 
-        char_clusters = pd.read_pickle("results/clustering/results/cluster_characteristics.pkl")
-        print(char_clusters)
+        # chi_squared_points.plot()
+        # plt.legend()
+        # plt.savefig("results/clustering/figures/chi_squared_points.png")
+
+        # chi_squared_points.to_csv("results/clustering/results/chi_squared_points.csv")
+
+        ind_dispersion.plot()
+        plt.legend()
+        plt.savefig("results/clustering/figures/ind_dispersion.png")
+        ind_dispersion.to_csv("results/clustering/results/ind_dispersion.csv")
+
+        print("start making clusters")
+        all_clusters = self.get_clusters(point_data)
+
+        all_clusters.to_pickle("results/clustering/results/cluster_points.pkl")
+
+        all_clusters = pd.read_pickle("results/clustering/results/cluster_points.pkl")
+
+        print("start characterizing clusters")
+        char_clusters = self.characterize_clusters(all_clusters)
+        char_clusters.to_pickle("results/clustering/results/cluster_characteristics.pkl")
+        char_clusters.to_csv("results/clustering/results/cluster_characteristics.csv")
+
+        # char_clusters = pd.read_pickle("results/clustering/results/cluster_characteristics.pkl")
 
         fig, ax = plt.subplots()
 
@@ -267,9 +555,32 @@ class Clusters:
         plt.xlabel("Days")
         plt.savefig("results/clustering/figures/avg_points.png")
 
-        # print("start counting clusters")
-        # n_clusters = self.count_clusters(clusters)
-        # self.plot_n_clusters(n_clusters)
+        fig, ax = plt.subplots()
+
+        for org in char_clusters.loc[0].index:
+            data = char_clusters.loc[(slice(None), org), :]
+            data = data.reset_index(drop=True)
+            ax.plot(data["max_aspect_ratio"], label=org)
+        
+        plt.legend()
+        plt.title("Maximum aspect ratio")
+        plt.ylabel("Aspect ratio")
+        plt.xlabel("Days")
+        plt.savefig("results/clustering/figures/max_aspect_ratio.png")
+
+        fig, ax = plt.subplots()
+
+        for org in char_clusters.loc[0].index:
+            data = char_clusters.loc[(slice(None), org), :]
+            data = data.reset_index(drop=True)
+            ax.plot(data["mean_aspect_ratio"], label=org)
+        
+        plt.legend()
+        plt.title("Average aspect ratio")
+        plt.ylabel("Aspect ratio")
+        plt.xlabel("Days")
+        plt.savefig("results/clustering/figures/avg_aspect_ratio.png")
+
 
         
 
@@ -285,6 +596,7 @@ print(f"Running time: {round(end - start, 2)} seconds")
 
 # TODO: 
 #   - WAT MOETEN EPS EN MIN_SAMPLES ZIJN?
+#   - WELKE CHARACTERISTICS NOG MEER?
 
 # sim = Simulation.Simulation(dim=[100, 100], max_t=100, save="results/runs_vip/res_100x100_100steps_clusters", 
 #                             seed_som=0, seed_init=1, spread_conc="clusters") 
