@@ -241,7 +241,7 @@ def plot_all_diffs(all_diffs, name):
         blends = np.linspace(0.0, 0.5, n_lines)   # subtle lightening only
 
         for j, col in enumerate(df.columns):
-            color = blend_with_white(base_color, blends[j])
+            color = base_color
             ax.plot(
                 df.index,
                 df[col],
@@ -562,7 +562,7 @@ def entropy(data):
     return H
 
 def df_entropy(x):
-    H = stats.entropy(x.flatten())
+    H = stats.entropy(x.flatten()) / np.log(np.prod(x.shape))
     return H
 
 #endregion
@@ -990,12 +990,12 @@ file_p = open('results/sensitivity_analysis/paths_sa/paths.txt', 'w')
 # runs_analysis_mites(num_seeds=10)
 
 # ANALYZE SIMULATIONS
-analyze_dt(file_p)
-analyze_SOM(file_p)
-analyze_i_matrix(file_p)
+# analyze_dt(file_p)
+# analyze_SOM(file_p)
+# analyze_i_matrix(file_p)
 analyze_initial(file_p)
-analyze_death_rate_som(file_p)
-analyze_mites(file_p)
+# analyze_death_rate_som(file_p)
+# analyze_mites(file_p)
 
 
 end = time.time()
