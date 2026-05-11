@@ -14,17 +14,31 @@ import os
 import glob
 from pathlib import Path
 import shutil
-from pointpats import PointPattern, PoissonPointProcess, as_window, G, F, J, K, L, Genv, Fenv, Jenv, Kenv, Lenv
+from pointpats import PointPattern, PoissonPointProcess, as_window
+import random
 
-
+random.seed(0)
 
 class Clusters:
-    def __init__(self, path):
-        self.path = path
-        self.results = pd.read_pickle(self.path + "/results.pkl")
+    def __init__(self, path, save_all_figs=False):
+        self.path = self.get_path(path)
+        self.save_path = f"results/clustering/{self.path}"
+        self.results = pd.read_pickle(f"results/runs_vip/{self.path}/results.pkl")
         self.dim = self.get_dim()
         self.org_names = list(self.results.columns)
         self.epsilon = self.get_epsilon()
+        self.save_all_figs = save_all_figs
+        self.make_folders()
+
+    def get_path(self, path):
+        path = path.split("/")[-1]
+        return path
+
+    def make_folders(self):
+        folder = self.save_path
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        Path(folder + "/figures").mkdir(parents=True, exist_ok=True)
+        Path(folder + "/results").mkdir(parents=True, exist_ok=True)
 
     def get_dim(self):
         """
@@ -73,10 +87,11 @@ class Clusters:
         num_agents = self.to_agents(data)
 
         point_data = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
-        entropy = pd.DataFrame(index=data.index, columns=data.columns)
-        chi_squared_pdf = pd.DataFrame(index=data.index, columns=data.columns)
-        chi_squared_points = pd.DataFrame(index=data.index, columns=data.columns)
-        ind_dispersion = pd.DataFrame(index=data.index, columns=data.columns)
+        # entropy = pd.DataFrame(index=data.index, columns=data.columns)
+        # chi_squared_pdf = pd.DataFrame(index=data.index, columns=data.columns)
+        # chi_squared_points = pd.DataFrame(index=data.index, columns=data.columns)
+        # ind_dispersion = pd.DataFrame(index=data.index, columns=data.columns)
+        nn_kstest = pd.DataFrame(index=data.index, columns=data.columns)
 
 
         for org in data.columns:
@@ -86,17 +101,17 @@ class Clusters:
                 n_points = int(num_agents.loc[t][org]/10)   # TODO: divided by 10 for now because takes too long
                 pdf = conc / total_conc
 
-                H = stats.entropy(pdf.flatten()) / np.log(np.prod(self.dim))
-                entropy.loc[t, org] = H
-                
-                chi = stats.chisquare(f_obs=conc.flatten()).pvalue
-                chi_squared_pdf.loc[t, org] = chi
+                # H = stats.entropy(pdf.flatten()) / np.log(np.prod(self.dim))
+                # entropy.loc[t, org] = H
+                #
+                # chi = stats.chisquare(f_obs=conc.flatten()).pvalue
+                # chi_squared_pdf.loc[t, org] = chi
 
 
-                sample_var = np.var(conc)
-                mean = np.mean(conc)
-                ind_d = sample_var / mean
-                ind_dispersion.loc[t, org] = ind_d
+                # sample_var = np.var(conc)
+                # mean = np.mean(conc)
+                # ind_d = sample_var / mean
+                # ind_dispersion.loc[t, org] = ind_d
                 # if H <= 0.95:
                 # if ind_d > 0.001:
                 prob_flat = pdf.ravel()
@@ -104,23 +119,33 @@ class Clusters:
                 indices = np.random.choice(len(prob_flat), size=n_points, p=prob_flat)
                 rows, cols = np.unravel_index(indices, pdf.shape)
 
-                samples = np.column_stack((rows, cols))
+                points = np.column_stack((rows, cols))
 
-                # points = np.zeros(self.dim)
-                # for s in samples:
-                #     points[s] += 1
-                samples = np.column_stack((
+                points = np.column_stack((
                     cols + np.random.rand(len(cols)),
-                    rows + np.random.rand(len(rows))))  
-                
+                    rows + np.random.rand(len(rows))))
+
+                pp = PointPattern(points)
+                nn_dist = pp.nnd
+                A = np.prod(self.dim)
+
+                def cdf_nn(w):
+                    rho = len(points) / A
+                    return 1 - np.exp(- rho * np.pi * (w ** 2))
+
+                pvalue = stats.kstest(nn_dist, cdf_nn).pvalue[0]    # if p-value < 0.05 definitely not uniform!
+                nn_kstest.loc[t, org] = pvalue
                 # chi = stats.chisquare(f_obs=points.flatten()).pvalue
                 # chi_squared_points.loc[t, org] = chi
 
                 # else:
                 #     samples = []
 
-                point_data.loc[t, org] = samples
-        return point_data, entropy, chi_squared_pdf, ind_dispersion
+                if pvalue < 0.05:
+                    point_data.loc[t, org] = points
+                else:
+                    point_data.loc[t, org] = []
+        return point_data, nn_kstest
     
     def expand_X(self, X):
         """
@@ -137,6 +162,10 @@ class Clusters:
             shift[i] = self.dim[i]
             temp = X + shift
             expanded_X = np.concatenate((expanded_X, temp))
+
+        shift = self.dim[i]
+        temp = X + shift
+        expanded_X = np.concatenate((expanded_X, temp))
         
         return expanded_X
     
@@ -177,19 +206,22 @@ class Clusters:
             return lst[i_max]
 
         # convert points in X_expanded back, combine entries with same coordinates, and put their clusters in a list
-        num_points = int(len(c.labels_) / 3)
+        num_points = int(len(c.labels_) / 4)
         label_1 = c.labels_[0:num_points]
         label_2 = c.labels_[num_points: 2 * num_points]
         label_3 = c.labels_[2 * num_points:3 * num_points]
-       
-        labels = pd.DataFrame({"label_1": label_1, "label_2": label_2, "label_3": label_3})
+        label_4 = c.labels_[3 * num_points:4 * num_points]
+
+        labels = pd.DataFrame({"label_1": label_1, "label_2": label_2,
+                               "label_3": label_3, "label_4": label_4})
         labels['all_labels']= labels.values.tolist()
         labels["best"] = labels["all_labels"].apply(max_cluster_size)
         best = list(labels['best'])
 
-        og_labels = pd.DataFrame({"original": c.labels_, "best": best+best+best, "points": list(X)}, dtype=object)
+        og_labels = pd.DataFrame({"original": c.labels_, "best": best+best+best+best,
+                                  "points": list(X)}, dtype=object)
         temp = list(range(num_points))
-        og_labels['n'] = temp + temp + temp
+        og_labels['n'] = temp + temp + temp + temp
         og_labels = og_labels[og_labels['best'] >= 0]
         og_labels = og_labels[og_labels['original'] == og_labels['best']]
         og_labels = og_labels.drop_duplicates(subset="n", keep="first")
@@ -217,9 +249,10 @@ class Clusters:
         # clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
         points_clusters = pd.DataFrame(index=data.index, columns=data.columns, dtype=object)
 
-        files = glob.glob('results/clustering/figures/clusters/*')
-        for f in files:
-            shutil.rmtree(f)
+        if self.save_all_figs:
+            files = glob.glob(f"{self.save_path}/figures/clusters/*")
+            for f in files:
+                shutil.rmtree(f)
 
         for org in data.columns:
             print(f"\tStarting {org} now!")
@@ -231,6 +264,8 @@ class Clusters:
                     eps = self.epsilon[org]
                     min_samples = 10
                     c = DBSCAN(eps=eps, min_samples=min_samples).fit(X_expanded)
+                    if org == "nematodes_omni" and t == 2:
+                        print("help")
                     c, points_in_c = self.convert_back(c, X_expanded, min_samples)
                 # if t == 90 and org == "mites_fungi":
                 #     print("hi!")
@@ -248,7 +283,8 @@ class Clusters:
 
                     # if t == 90:
                         # print(f"saving clusters for t = 90 for {org}")
-                    self.plot_clusters(c, X, org, f"clusters_{org}_t={t}")
+                    if self.save_all_figs:
+                        self.plot_clusters(c, X, org, f"clusters_{org}_t={t}")
         return points_clusters
 
     def plot_points(self, samples):
@@ -313,7 +349,8 @@ class Clusters:
         else: 
             folder = f"results/clustering/figures/clusters/{org}"
             Path(folder).mkdir(parents=True, exist_ok=True)
-            plt.savefig(f"results/clustering/figures/clusters/{org}/{name}.png")
+            plt.savefig(f"{self.save_path}/figures/clusters/{org}/{name}.png")
+            plt.close()
 
     def count_clusters(self, data):
         """
@@ -337,7 +374,8 @@ class Clusters:
         n_clusters.plot()
         plt.xlabel("Days")
         plt.ylabel("# clusters")
-        plt.savefig("results/clustering/figures/n_clusters.png")
+        plt.savefig(f"{self.save_path}/figures/n_clusters.png")
+        plt.close()
 
     def characterize_clusters(self, clusters):
         """
@@ -486,48 +524,56 @@ class Clusters:
     #         plt.title("Average aspect ratio")
     #         plt.ylabel("Aspect ratio")   
     #     plt.xlabel("Days")
-    #     plt.savefig(f"results/clustering/figures/{name}.png")
+    #     plt.savefig(f"{self.save_path}/figures/{name}.png")
 
     def run(self):
         print("start making points")
-        point_data, entropy, chi_squared_pdf, ind_dispersion = self.make_point_data()
+        point_data, nn_kstest = self.make_point_data()
         # entropy = self.entropy_all(point_data)
 
-        entropy.plot()
-        plt.legend()
-        plt.savefig("results/clustering/figures/entropy.png")
-        entropy.to_csv("results/clustering/results/entropy.csv")
+        # nn_kstest.plot()
+        # plt.legend()
+        # plt.savefig(f"{self.save_path}/figures/nn_kstest.png")
+        # plt.close()
+        nn_kstest.to_csv(f"{self.save_path}/results/nn_kstest.csv")
+        point_data.to_csv(f"{self.save_path}/results/point_data.csv")
 
-        chi_squared_pdf.plot()
-        plt.legend()
-        plt.savefig("results/clustering/figures/chi_squared_pdf.png")
-        chi_squared_pdf.to_csv("results/clustering/results/chi_squared_pdf.csv")
+        # entropy.plot()
+        # plt.legend()
+        # plt.savefig(f"{self.save_path}/figures/entropy.png")
+        # plt.close()
+        # entropy.to_csv(f"{self.save_path}/results/entropy.csv")
+        #
+        # chi_squared_pdf.plot()
+        # plt.legend()
+        # plt.savefig(f"{self.save_path}/figures/chi_squared_pdf.png")
+        # plt.close()
+        # chi_squared_pdf.to_csv(f"{self.save_path}/results/chi_squared_pdf.csv")
 
 
         # chi_squared_points.plot()
         # plt.legend()
-        # plt.savefig("results/clustering/figures/chi_squared_points.png")
+        # plt.savefig(f"{self.save_path}/figures/chi_squared_points.png")
 
-        # chi_squared_points.to_csv("results/clustering/results/chi_squared_points.csv")
+        # chi_squared_points.to_csv(f"{self.save_path}/results/chi_squared_points.csv")
 
-        ind_dispersion.plot()
-        plt.legend()
-        plt.savefig("results/clustering/figures/ind_dispersion.png")
-        ind_dispersion.to_csv("results/clustering/results/ind_dispersion.csv")
+        # ind_dispersion.plot()
+        # plt.legend()
+        # plt.savefig(f"{self.save_path}/figures/ind_dispersion.png")
+        # plt.close()
+        # ind_dispersion.to_csv(f"{self.save_path}/results/ind_dispersion.csv")
 
         print("start making clusters")
         all_clusters = self.get_clusters(point_data)
-
-        all_clusters.to_pickle("results/clustering/results/cluster_points.pkl")
-
-        all_clusters = pd.read_pickle("results/clustering/results/cluster_points.pkl")
+        all_clusters.to_pickle(f"{self.save_path}/results/cluster_points.pkl")
+        # all_clusters = pd.read_pickle(f"{self.save_path}/results/cluster_points.pkl")
 
         print("start characterizing clusters")
         char_clusters = self.characterize_clusters(all_clusters)
-        char_clusters.to_pickle("results/clustering/results/cluster_characteristics.pkl")
-        char_clusters.to_csv("results/clustering/results/cluster_characteristics.csv")
+        char_clusters.to_pickle(f"{self.save_path}/results/cluster_characteristics.pkl")
+        char_clusters.to_csv(f"{self.save_path}/results/cluster_characteristics.csv")
 
-        # char_clusters = pd.read_pickle("results/clustering/results/cluster_characteristics.pkl")
+        # char_clusters = pd.read_pickle(f"{self.save_path}/results/cluster_characteristics.pkl")
 
         fig, ax = plt.subplots()
 
@@ -540,7 +586,7 @@ class Clusters:
         plt.title("Number of clusters per organism")
         plt.ylabel("Clusters")
         plt.xlabel("Days")
-        plt.savefig("results/clustering/figures/n_clusters.png")
+        plt.savefig(f"{self.save_path}/figures/n_clusters.png")
 
         fig, ax = plt.subplots()
 
@@ -553,7 +599,7 @@ class Clusters:
         plt.title("Average number of point s per cluster")
         plt.ylabel("Number of points")
         plt.xlabel("Days")
-        plt.savefig("results/clustering/figures/avg_points.png")
+        plt.savefig(f"{self.save_path}/figures/avg_points.png")
 
         fig, ax = plt.subplots()
 
@@ -566,7 +612,7 @@ class Clusters:
         plt.title("Maximum aspect ratio")
         plt.ylabel("Aspect ratio")
         plt.xlabel("Days")
-        plt.savefig("results/clustering/figures/max_aspect_ratio.png")
+        plt.savefig(f"{self.save_path}/figures/max_aspect_ratio.png")
 
         fig, ax = plt.subplots()
 
@@ -579,7 +625,33 @@ class Clusters:
         plt.title("Average aspect ratio")
         plt.ylabel("Aspect ratio")
         plt.xlabel("Days")
-        plt.savefig("results/clustering/figures/avg_aspect_ratio.png")
+        plt.savefig(f"{self.save_path}/figures/avg_aspect_ratio.png")
+
+        fig, ax = plt.subplots()
+
+        for org in char_clusters.loc[0].index:
+            data = char_clusters.loc[(slice(None), org), :]
+            data = data.reset_index(drop=True)
+            ax.plot(data["mean_density"], label=org)
+
+        plt.legend()
+        plt.title("Average density")
+        plt.ylabel("Density")
+        plt.xlabel("Days")
+        plt.savefig(f"{self.save_path}/figures/avg_density.png")
+
+        fig, ax = plt.subplots()
+
+        for org in char_clusters.loc[0].index:
+            data = char_clusters.loc[(slice(None), org), :]
+            data = data.reset_index(drop=True)
+            ax.plot(data["max_density"], label=org)
+
+        plt.legend()
+        plt.title("Maximum Density")
+        plt.ylabel("Density")
+        plt.xlabel("Days")
+        plt.savefig(f"{self.save_path}/figures/max_density.png")
 
 
         
@@ -587,7 +659,8 @@ class Clusters:
 
     
 start = time()
-c = Clusters("results/runs_vip/res_100x100_100steps_clusters")
+path = "results/runs_vip/res_100x100_365steps_initclusters_seedsom0_seedinit1"
+c = Clusters(path)
 c.run()
 
 end = time()
@@ -598,8 +671,17 @@ print(f"Running time: {round(end - start, 2)} seconds")
 #   - WAT MOETEN EPS EN MIN_SAMPLES ZIJN?
 #   - WELKE CHARACTERISTICS NOG MEER?
 
-# sim = Simulation.Simulation(dim=[100, 100], max_t=100, save="results/runs_vip/res_100x100_100steps_clusters", 
-#                             seed_som=0, seed_init=1, spread_conc="clusters") 
+# max_t = 365
+# dim = [100,100]
+# seed_som = 0
+# seed_init = 1
+# spread_conc = "random"
+#
+# name = (f"results/runs_vip/res_{dim[0]}x{dim[1]}_{max_t}steps_init{spread_conc}"
+#         f"_seedsom{seed_som}_seedinit{seed_init}")
+#
+# sim = Simulation.Simulation(dim=dim, max_t=max_t, save=name,
+#                             seed_som=seed_som, seed_init=seed_init, spread_conc=spread_conc)
 # sim.run()
 
 
