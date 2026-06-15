@@ -322,13 +322,12 @@ class Simulation:
         temp = temp / (self.grid_size ** 2)
         return temp
 
-    def taxis_term(self, u, c = 1):
+    def taxis_term(self, u, c=1):
         """
         Calculates the taxis term of u, which is c_i ∇ · (u_i ∇ B_i), where
         B_i the sum of the concentrations of the prey of species i.
         :param u: concentrations in the grid of all species.
         :param c: drift tendency
-        TODO: maybe c needs to be specific to species, maybe not, tune this parameter!!
         :return: a matrix of the same shape as u, containing the influence of taxis
         """
         B = np.tensordot(self.trophic_network.values, u, axes=([1], [0]))
@@ -571,8 +570,7 @@ class Simulation:
 
         result.index = result.index * self.step_size
         result_summed.index = result_summed.index * self.step_size
-        # result.to_csv(f"{path}/results.csv")
-        # result_summed.to_csv(f"{path}/results_summed.csv")
+
         result.to_pickle(f"{path}/results.pkl")
         result_summed.to_pickle(f"{path}/results_summed.pkl")
         if self.print:
@@ -630,7 +628,7 @@ class Simulation:
         result = pd.DataFrame(index=range(self.max_t + 1), columns=self.org_names,
                               dtype=object)
         result_summed = pd.DataFrame(index=range(self.max_t + 1), columns=self.org_names)
-        grids = [self.grid.get_concentrations_grid(org) for org in self.org_names]
+        grids = [self.grid.get_concentrations_grid(org).astype(np.float32) for org in self.org_names]
         result.iloc[self.t] = grids
         result_summed.iloc[self.t] = [np.sum(grid) for grid in grids]
 
@@ -639,7 +637,7 @@ class Simulation:
                not np.isnan(self.grid.get_all_concentrations()).any()):
             self.update()
             pbar.update(1)
-            grids = [self.grid.get_concentrations_grid(org) for org in self.org_names]
+            grids = [self.grid.get_concentrations_grid(org).astype(np.float32) for org in self.org_names]
             result.iloc[self.t] = grids
             result_summed.iloc[self.t] = [np.sum(grid) for grid in grids]
         pbar.close()
@@ -665,7 +663,7 @@ class Simulation:
             for org in self.org_names:
                 print(f"sum of {org}:", round(result_summed.iloc[print_t][org], 2))
 
-        if self.save != False:
+        if self.save:
             if isinstance(self.save, bool):
                 date_time = str(datetime.now())
                 path = f"results/runs/res_{date_time}"
@@ -675,13 +673,14 @@ class Simulation:
                 shutil.rmtree(path)
             os.makedirs(path)
             self.save_metadata(path, runtime, finished_running)
-
-        self.plot_summed(result_summed, path)
+            self.plot_summed(result_summed, path)
         # self.plot_gif(result, path)
         # self.plot_spatiotemporal(result)
         if self.save:
             self.save_results(result, result_summed, path)
-        return result, result_summed, path
+            return result, result_summed, path
+        else: 
+            return result, result_summed
 
 # dt = 1
 # np.random.seed(0)
