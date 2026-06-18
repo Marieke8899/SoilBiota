@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd 
-import sys
-import Simulation
+# import sys
+# import Simulation
 from scipy.signal import convolve2d
 import skimage.measure as skm
 import matplotlib.pyplot as plt
@@ -11,8 +11,7 @@ import shutil
 from itertools import chain
 import glob
 import scipy.stats as stats
-from pointpats import PointPattern
-from scipy.spatial.distance import jensenshannon
+# from scipy.spatial.distance import jensenshannon
 from collections import deque
 
 class Patterning:
@@ -191,22 +190,22 @@ class Patterning:
         clusters = {}
 
         def bfs(start_x, start_y):
-            unwrapped = {}
+            cluster = {}
             queue = deque([(start_x, start_y)])
             visited[start_x][start_y] = True
-            unwrapped[(start_x, start_y)] = (0,0)
+            cluster[(start_x, start_y)] = (0,0)
 
             while queue:
-                x, y = queue.popleft()
-                ux, uy = unwrapped[(x,y)]
+                x, y = queue.popleft()      # actual coordinate
+                ux, uy = cluster[(x,y)]     # ux, uy is the coordinate in the cluster
 
                 for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                     nx, ny = (x + dx) % Nx, (y + dy) % Ny
                     if not visited[nx][ny] and grid[nx][ny] == 1:
                         visited[nx][ny] = True
-                        unwrapped[(nx, ny)] = (ux + dx, uy + dy)
+                        cluster[(nx, ny)] = (ux + dx, uy + dy)
                         queue.append((nx, ny))
-            return unwrapped
+            return cluster
 
         labels = np.zeros(self.dim)
         label = 1
@@ -465,7 +464,7 @@ class Patterning:
 # start = time()
 # path = "results/runs_vip/smaller_runs/res_50x50_365steps_initclusters_seedsom0_seedinit10_cimatrix0.8"
 # res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=True, plot_characteristics=True, 
+# p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=False, plot_characteristics=True, 
 #                cutoff=10)
 # p.run()
 # print(f"Dim: 50 x 50. \n " +
@@ -519,14 +518,14 @@ class Patterning:
 #       Maybe some runs with bigger dimensions?
 
 
-for cutoff in [5]:
-    start = time()
-    path = "results/runs_vip/res_400x400_100steps_initclusters_seedsom0_seedinit1"
-    res = pd.read_pickle(f"{path}/results.pkl")
-    p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=True, plot_characteristics=True, 
-                cutoff=cutoff)
-    p.run()
-    print(f"Finished in {round(time() - start, 2)} seconds!")
+# for cutoff in [5]:
+#     start = time()
+#     path = "results/runs_vip/res_400x400_100steps_initclusters_seedsom0_seedinit1"
+#     res = pd.read_pickle(f"{path}/results.pkl")
+#     p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=True, plot_characteristics=True, 
+#                 cutoff=cutoff)
+#     p.run()
+#     print(f"Finished in {round(time() - start, 2)} seconds!")
 
 
 
