@@ -44,7 +44,7 @@ seed_init = seed_som + 10
 thresholds = args.threshold
 
 
-path = (f"results/test/res_{dim[0]}x{dim[1]}_{max_t}steps_init{init}"
+path = (f"results/final_runs/res_{dim[0]}x{dim[1]}_{max_t}steps_init{init}"
         f"_seedsom{seed_som}_seedinit{seed_init}_cimatrix{C_matrix}")
 
 print(f"For run with dimensions {dim}, initial conditions {init}, C {C_matrix}: ")
