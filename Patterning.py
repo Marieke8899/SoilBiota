@@ -13,6 +13,7 @@ import glob
 import scipy.stats as stats
 from pointpats import PointPattern
 from scipy.spatial.distance import jensenshannon
+from collections import deque
 
 class Patterning:
     def __init__(self, results, path, plot_clusters=False, plot_distributions=False, plot_conc=False, 
@@ -25,14 +26,13 @@ class Patterning:
         self.cutoff = cutoff
         self.org_names = ["bacteria", "fungi", "nematodes_root", "nematodes_bact", "nematodes_fungi", 
                             "nematodes_omni", "mites_fungi", "mites_omni", "springtails"]
-        # self.org_names = ["nematodes_bact"]
+        # self.org_names = ["fungi"]
         self.results = self.to_agents(results[self.org_names])
         self.epsilon = self.get_epsilon()
         self.make_folders()
         self.dim = results.iloc[0,0].shape
         self.area = np.prod(self.dim)
         self.colors = pd.read_csv("data/colors.csv", index_col=0)['color'].to_dict()
-        # self.uniformity = self.check_uniform()
         self.conv = self.convolution()
 
     def make_folders(self):
@@ -140,19 +140,18 @@ class Patterning:
     
     def find_clusters(self):
         clusters = pd.DataFrame(index=self.results.index, columns=self.org_names, dtype=object)
-        asp_ratios = pd.DataFrame(index=self.results.index, columns=self.org_names, dtype=object)
         for org in self.org_names:
             print(f"\t Starting {org} now!")
             st = time()
             for t in self.results.index:
-                lb_big, lb_orig, cl, ar = self.clustering_alg(self.conv.loc[t, org], org)
+                cl, lb = self.clustering_alg(self.conv.loc[t, org])
+                # lb_big, lb_orig, cl, ar = self.clustering_alg(self.conv.loc[t, org], org)
                 clusters.at[t, org] = cl
-                asp_ratios.at[t, org] = ar
 
                 if self.plot_clusters:
-                    self.plot_cluster(lb_orig, org, t)
+                    self.plot_cluster(lb, org, t)
             print(f"\t\t Took {round(time() - st, 2)} seconds!")
-        return clusters, asp_ratios
+        return clusters
 
     def extend(self, data):
         extended = np.hstack((data, data))
@@ -174,202 +173,56 @@ class Patterning:
         
         return final_labels
 
-    def clustering_alg(self, data, org):
+    def clustering_alg(self, grid):
         """
-        Performs the clustering algorithm. 
-        First extends the concentrations, then determines which grid cells have 
-        concentration >= self.cutoff to create clusters. 
-        Then finds the labels corresponding to each cluster, and converts back to original domain. 
-        Removes clusters that cover more than 90% of area. 
+        Find all clusters in a grid with periodic boundary conditions, and the coordinates of 
+        the cluster as a cluster (so all points are neighbors).
 
-        param data: all number of agents at one time stamp for one organism group. 
-        return final_labels: a dataframe of size self.dim, where each grid cell has a label. 
-        return clusters: a dictionary with per label the coordinates of grid cells contained in the cluster. 
+        :param grid: concentrations
+        
+        :returns clusters: dictionary containing clusters. keys are labels, values are again dictionaries,
+            where the keys are the coordinates in the grid, and the value is the coordinate in the cluster itself. 
         """
-        X = (data >= self.cutoff)
-        diameter = int(self.epsilon[org]) * 2 + 1
-        kernel = np.ones([diameter, diameter])
-        X = convolve2d(X, kernel, mode='same', boundary='wrap')
-        X[X > 0] = 1
-        num_cells = len(X[X > 0])
+        grid = grid >= self.cutoff
 
-        def merge(lsts):
-            sets = [set(lst) for lst in lsts if lst]
-            merged = True
-            while merged:
-                merged = False
-                results = []
-                while sets:
-                    common, rest = sets[0], sets[1:]
-                    sets = []
-                    for x in rest:
-                        if x.isdisjoint(common):
-                            sets.append(x)
-                        else:
-                            merged = True
-                            common |= x
-                    results.append(common)
-                sets = results
-            return sets
-        
-        def get_coordinates(labels, l, transform=(0,0)):
-            locs = np.array(np.where(labels == l))
-            locs = [[locs[0][i] + transform[0], locs[1][i] + transform[1]] for i in range(locs.shape[1])]
-            return locs
-        
-        def check_neighbors(coord_top, coord_bottom, shift=False):
-            """
-            list1 is list of coordinates of cluster on top, list2 is list of coordinates of cluster on bottom. 
-            return True if need to be moved to the right. 
-            """
-            if shift: 
-                c_top = coord_bottom[1][coord_bottom[0] == self.dim[1] - 1]
-                c_bottom = coord_top[1][coord_top[0] == 0]
-                coord_bottom, coord_top = c_top, c_bottom
-            elif coord_bottom[0].max() >= self.dim[0]:   
-                coord_top = coord_top[1][coord_top[0] == self.dim[1] - 1]
-                coord_bottom = coord_bottom[1][coord_bottom[0] == self.dim[1]]
-            else:
-                coord_top = coord_top[1][coord_top[0] == 0]
-                coord_bottom = coord_bottom[1][coord_bottom[0] == self.dim[1]-1]
-
-            bottom_left = coord_bottom[coord_bottom < self.dim[0]]
-            move = len(list(set(coord_top) & set(bottom_left))) == 0
-            return move
-
-        # check clusters around vertical axes
-        labels, num = skm.label(X, connectivity=1, return_num=True)
-        clusters_centre = list(range(1, num + 1))
-        pairs = []
-        right = []
-        for x_coord in range(self.dim[0]):
-            if labels[x_coord, 0] > 0 and labels[x_coord, self.dim[1] - 1] > 0 and not labels[x_coord, 0] == labels[x_coord, self.dim[1] - 1]:
-                pairs.append([labels[x_coord, 0], labels[x_coord, self.dim[1] - 1]])
-                right.append(labels[x_coord, self.dim[1] - 1])
-        right = np.unique(right)
-
-        new_labels = np.zeros((self.dim[0]*3, self.dim[1]*2))
-        if len(pairs) > 0:
-            comb_labels = merge(pairs)
-            for s in comb_labels:
-                for l in s:
-                    if l in clusters_centre:
-                        clusters_centre.remove(l)
-
-            for s in comb_labels:
-                for label in s:
-                    if label in right:      # this will be label that is picked
-                        # cluster = get_coordinates(labels, label)
-
-                        row,col = np.where(labels == label)
-                        new_labels[row + self.dim[0], col] = label
-                        for l in s:
-                            if l != label:  # change labels that are not label
-                                row,col = np.where(labels == l)
-                                # cluster = get_coordinates(labels, l, transform=(0, self.dim[1]))
-                                new_labels[row + self.dim[0], col + self.dim[1]] = label
-                                labels[row,col] = label
-                        break
-        
-        # check clusters around horizontal axes
-        pairs = []
-        top = []
-        bottom = []
-        for y_coord in range(self.dim[0]):
-            # check orig domain
-            if (labels[0, y_coord] > 0 and labels[self.dim[0] - 1, y_coord] > 0 and not labels[0, y_coord] == labels[self.dim[0] - 1, y_coord]):
-                pairs.append([labels[0, y_coord], labels[self.dim[0] - 1, y_coord]])    
-                top.append(labels[0, y_coord])    
-                bottom.append(labels[self.dim[0] - 1, y_coord])
-        top = np.unique(top)
-
-        if len(pairs) > 0:
-            comb_labels = merge(pairs)
-            for s in comb_labels:
-                for l in s:
-                    if l in clusters_centre:
-                        clusters_centre.remove(l)
-
-            for s in comb_labels:
-                done=[]
-                while len(done) < len(s):
-                    for label in s:
-                        if label in top:      # this will be label that is picked
-                            for l in s:
-                                if l != label and l in bottom:  # change labels that are not label
-                                    if l in new_labels and label in new_labels:
-                                        row_l,col_l = np.where(new_labels == l)
-                                        new_labels[row_l,col_l] = 0
-                                        new_labels[row_l - self.dim[0],col_l] = label
-                                        labels[labels == l] = label
-                                    else:
-                                        #check if it has neighbors in new_labels, otherwise move to the right
-                                        coord_bottom = np.where(labels == l)
-                                        coord_top_old = np.where(labels == label)
-                                        coord_top_new = np.where(new_labels == label)
-
-                                        # if len(coord_top_old[0]) > 0 or len(coord_top_new[0]) > 0:      # then it can be placed on top
-                                        shift = False
-                                        if len(coord_top_new[0]) > 0:
-                                            move = check_neighbors(coord_top=coord_top_new, coord_bottom=coord_bottom)
-                                        else:   # then label not in new_labels --> also add those coordinates to the plot! 
-                                            if l not in new_labels: 
-                                                move = check_neighbors(coord_top=coord_top_old, coord_bottom=coord_bottom)
-                                                row, col = coord_top_old
-                                                new_labels[row + self.dim[0], col] = label
-                                            else: 
-                                                move = check_neighbors(coord_top=coord_top_old, coord_bottom=coord_bottom, shift=True)
-                                                row, col = coord_top_old
-                                                new_labels[row + self.dim[0] * 2, col] = l
-                                                labels[row,col] = l
-                                                shift = True
-                                        
-                                        # cluster = get_coordinates(labels, l, transform=(0, self.dim[1]))
-                                        if not shift: 
-                                            row,col = coord_bottom
-                                            new_labels[row, col + self.dim[1] * move] = label
-                                            labels[row,col] = label
-                        done.append(label)
-                        # break
-
-        # Add clusters that do not need to be merged
-        for label in clusters_centre:
-            row,col = np.where(labels == label)
-            new_labels[row,col] = label
-
-        num_cells_new = len(new_labels[new_labels > 0])
-        if num_cells_new != num_cells:
-            print("something went wrong!")
-        
-        if new_labels.max() == 0: 
-            new_labels[:self.dim[0], :self.dim[1]] = labels
-
-        new_labels, num = skm.label(new_labels > 0, connectivity=1, return_num=True)
-
-        properties = skm.regionprops(new_labels)
+        Nx = self.dim[0]
+        Ny = self.dim[1]
+        visited = [[False] * Ny for _ in range(Nx)]
         clusters = {}
-        asp_ratios = []
-        for l in np.unique(new_labels):
-            if l != 0:
-                locs = np.array(np.where(new_labels == l))
 
-                # Check whether cluster covers > 90% of area, if so, remove the cluster
-                if locs.shape[1] <= 0.9 * self.area: 
-                    clusters[int(l)] = [(locs[0][i], locs[1][i]) for i in range(locs.shape[1])]
-                    try:
-                        lambda1 = properties[int(l-1)].major_axis_length
-                        lambda2 = properties[int(l-1)].minor_axis_length
-                        if lambda2 == 0:
-                            lambda2 = 1
-                        asp_ratios.append(lambda1 / lambda2)
-                    except ZeroDivisionError:
-                        print("help?")
-                else:
-                    new_labels[new_labels == l] = 0
-        
-        return new_labels, labels, clusters, asp_ratios
+        def bfs(start_x, start_y):
+            unwrapped = {}
+            queue = deque([(start_x, start_y)])
+            visited[start_x][start_y] = True
+            unwrapped[(start_x, start_y)] = (0,0)
+
+            while queue:
+                x, y = queue.popleft()
+                ux, uy = unwrapped[(x,y)]
+
+                for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                    nx, ny = (x + dx) % Nx, (y + dy) % Ny
+                    if not visited[nx][ny] and grid[nx][ny] == 1:
+                        visited[nx][ny] = True
+                        unwrapped[(nx, ny)] = (ux + dx, uy + dy)
+                        queue.append((nx, ny))
+            return unwrapped
+
+        labels = np.zeros(self.dim)
+        label = 1
+        for i in range(Nx):
+            for j in range(Ny):
+                if grid[i,j] == 1 and not visited[i][j]:
+                    c = bfs(i,j)
+                    if len(c.keys()) < 0.9 * np.prod(self.dim):
+                        clusters[label] = c
+                        coords = [*c.keys()]
+                        for coord in coords:
+                            labels[coord] = label
+                        label += 1
+        return clusters, labels
     
-    def characterize(self, clusters, asp_ratios):
+    def characterize(self, clusters):
         arrs = [list(clusters.index), self.org_names]
         ind = pd.MultiIndex.from_product(arrs, names=['t', 'org'])
         cols = ['num_clusters', 'area_cluster', 'num_agents', 'density', 'asp_ratio']
@@ -379,7 +232,7 @@ class Patterning:
                 cl = clusters.loc[t, org]
                 num_clusters = len(cl)
                 area_cluster = np.zeros(num_clusters)
-                asp_ratio = asp_ratios.loc[t, org]
+                asp_ratio = np.zeros(num_clusters)
                 density = np.zeros(num_clusters)
                 num_agents = np.zeros(num_clusters)
                 keys = list(cl.keys())
@@ -388,13 +241,40 @@ class Patterning:
                     area = len(c)
                     area_cluster[i] = area
 
-                    ag = 0
-                    for cell in c:
+                    agents = 0
+                    for cell in c.keys():
                         cell = (cell[0] % self.dim[0], cell[1] % self.dim[1])
-                        ag += self.results.loc[t, org][cell]
-                    num_agents[i] = ag
+                        agents += self.results.loc[t, org][cell]
+                    num_agents[i] = agents
 
-                    density[i] = ag / area
+                    density[i] = agents / area
+
+                    coords_connected = np.array(list(c.values()))
+                    min_x = coords_connected[:,0].min()
+                    min_y = coords_connected[:,1].min()
+                    coords_connected = coords_connected - [min_x, min_y]
+
+                    max_x = coords_connected[:,0].max() + 1
+                    max_y = coords_connected[:,1].max() + 1
+                    grid = np.zeros((max_x, max_y))
+                    grid[coords_connected[:,0], coords_connected[:, 1]] = 1
+
+                    lb, num = skm.label(grid, connectivity=1, return_num=True)
+                    if num > 1:
+                        print("HEY")
+                    props = skm.regionprops(lb)
+                    lambda1 = props[0].major_axis_length
+                    lambda2 = props[0].minor_axis_length
+
+                    if lambda1 == 0 and lambda2 == 0:
+                        lambda1 = 1
+                        lambda2 = 1
+                    elif lambda2 == 0:
+                        lambda2 = 1
+                    ar = lambda1 / lambda2
+                    if ar == 0:
+                        print("zero in the aspect ratio!")
+                    asp_ratio[i] = ar
                 
                 characteristics.loc[(t,org)] = [num_clusters, area_cluster, num_agents, density, asp_ratio]
         
@@ -491,7 +371,7 @@ class Patterning:
                 ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
                 ax.tick_params(axis='y', which='both', left=False, right=False, labelleft=False)
                 plt.title(f"{org}, t={t}")
-                plt.savefig(f"{self.path}/figures/concentrations/{org}/{org}_t={t}.png")
+                plt.savefig(f"{self.path}/figures/concentrations/{org}/{org}_t={t}.png", bbox_inches='tight')
                 plt.close()
 
     def plot_cluster(self, labels, org, t):
@@ -504,7 +384,7 @@ class Patterning:
             ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
             ax.tick_params(axis='y', which='both', left=False, right=False, labelleft=False)
             plt.title(f"{org}, t={t}")
-            plt.savefig(f"{self.path}/cutoff={self.cutoff}/figures/clusters/{org}/{org}_t={t}.png")
+            plt.savefig(f"{self.path}/cutoff={self.cutoff}/figures/clusters/{org}/{org}_t={t}.png", bbox_inches='tight')
             plt.close()
     
     def moving_avg(self, data, window): 
@@ -523,7 +403,7 @@ class Patterning:
             avg = np.sum(data.iloc[t:t + window], axis=0) / window
             moving_avg.iloc[t] = avg
         return moving_avg
-    
+
     def plot_mva(self, window, data, title, ylabel, name, zeros=True):
         fig, ax = plt.subplots()
         data = data.unstack(level=1)
@@ -548,15 +428,19 @@ class Patterning:
     def plot_characteristics_mva(self, chars):
         window = 7
 
-        cols = ['area_mean', 'area_mode', 'area_std', 
-                'num_agents_mean', 'num_agents_mode', 'num_agents_std', 
-                'density_mean', 'density_mode', 'density_std']
-        titles = ['Mean area', 'Mode area', 'Standard deviation area', 
-                  'Mean number of agents', 'Mode number of agents', 'Standard deviation number of agents', 
-                  'Mean density', 'Mode density', 'Standard deviation density']
-        ylabels = ['Grid cells', 'Grid cells', 'Grid cells', 
-                   'Number of agents', 'Number of agents', 'Number of agents',
-                   'Density', 'Density', 'Density']
+        # cols = ['area_mean', 'area_mode', 'area_std', 
+        #         'num_agents_mean', 'num_agents_mode', 'num_agents_std', 
+        #         'density_mean', 'density_mode', 'density_std']
+        # titles = ['Mean area', 'Mode area', 'Standard deviation area', 
+        #             'Mean number of agents', 'Mode number of agents', 'Standard deviation number of agents', 
+        #             'Mean density', 'Mode density', 'Standard deviation density']
+        # ylabels = ['Grid cells', 'Grid cells', 'Grid cells', 
+        #             'Number of agents', 'Number of agents', 'Number of agents',
+        #             'Density', 'Density', 'Density']
+
+        cols = ['area_mode', 'num_agents_mode', 'density_mode', 'asp_ratio_mode']
+        titles = ['Mode area', 'Mode number of agents', 'Mode density', 'Mode aspect ratio']
+        ylabels = ['Grid cells', 'Number of agents', '# agents / grid cell', 'λ1/λ2']
         names = cols
 
         for i in range(len(cols)):
@@ -567,9 +451,9 @@ class Patterning:
     def run(self):
         if self.plot_conc:
             self.plot_concentrations()
-        clusters, asp_ratios = self.find_clusters()
+        clusters = self.find_clusters()
         clusters.to_pickle(f"{self.path}/cutoff={self.cutoff}/results/clusters.pkl")
-        characteristics = self.characterize(clusters, asp_ratios)
+        characteristics = self.characterize(clusters)
         if self.plot_characteristics: 
             self.plot_characteristics_mva(characteristics)
         # self.results = None
@@ -578,14 +462,14 @@ class Patterning:
         
 
 
-start = time()
-path = "results/runs_vip/smaller_runs/res_50x50_365steps_initclusters_seedsom0_seedinit10_cimatrix0.8"
-res = pd.read_pickle(f"{path}/results.pkl")
-p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
-               cutoff=10)
-p.run()
-print(f"Dim: 50 x 50. \n " +
-      f"Finished in {round(time() - start, 2)} seconds!\n")
+# start = time()
+# path = "results/runs_vip/smaller_runs/res_50x50_365steps_initclusters_seedsom0_seedinit10_cimatrix0.8"
+# res = pd.read_pickle(f"{path}/results.pkl")
+# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=True, plot_characteristics=True, 
+#                cutoff=10)
+# p.run()
+# print(f"Dim: 50 x 50. \n " +
+#       f"Finished in {round(time() - start, 2)} seconds!\n")
 
 # p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
 #                cutoff=5)
@@ -604,9 +488,9 @@ print(f"Dim: 50 x 50. \n " +
 
 
 # start = time()
-# path = "results/runs_vip/res_100x100_365steps_initrandom_seedsom0_seedinit1"
+# path = "results/runs_vip/res_100x100_365steps_initclusters_seedsom0_seedinit1"
 # res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=False, plot_characteristics=False, 
+# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=True, plot_characteristics=True, 
 #                cutoff=10)
 # p.run()
 # print(f"Dim: 100 x 100. \n " +
@@ -634,6 +518,15 @@ print(f"Dim: 50 x 50. \n " +
 # TODO: TOMORROW: 
 #       Maybe some runs with bigger dimensions?
 
+
+for cutoff in [5]:
+    start = time()
+    path = "results/runs_vip/res_400x400_100steps_initclusters_seedsom0_seedinit1"
+    res = pd.read_pickle(f"{path}/results.pkl")
+    p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=True, plot_characteristics=True, 
+                cutoff=cutoff)
+    p.run()
+    print(f"Finished in {round(time() - start, 2)} seconds!")
 
 
 
