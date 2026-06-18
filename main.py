@@ -1,11 +1,9 @@
 import numpy as np
-# import matplotlib.pyplot as plt
-# import scipy.stats as stats
-# from sklearn.datasets import make_blobs
 import pandas as pd
 from Simulation import Simulation
 from Patterning import Patterning
 from time import time
+import argparse
 
 def create_i_matrix(c, noise=False):
     network = pd.read_csv('data/trophic_network.csv', index_col=0)
@@ -29,35 +27,41 @@ def create_i_matrix(c, noise=False):
     mu = i_matrix.mean().mean()
     return i_matrix.values, org_names, mu
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--dim', type=int, nargs=2,  default=[400, 400])
+parser.add_argument('--seed', type=int, default=0)
+parser.add_argument('--init', type=str, default='random')
+parser.add_argument('--C', type=float, default=0.8)
+parser.add_argument('--threshold', type=float, default=3)
+args = parser.parse_args()
 
-max_t = 100
-dim = [20, 20]
-seed_som = [0]
-spread_conc = ["random"]
-C_imatrix = [0.8]
+max_t = 365
+dim = args.dim
+seed_som = args.seed
+init = args.init
+C_matrix = args.C
+seed_init = seed_som + 10
+threshold = args.threshold
 
-for s_som in seed_som:
-    s_init = s_som + 10
-    for init in spread_conc: 
-        for c in C_imatrix:
-            path = (f"results/test/res_{dim[0]}x{dim[1]}_{max_t}steps_init{init}"
-                    f"_seedsom{s_som}_seedinit{s_init}_cimatrix{c}")
+path = (f"results/test/res_{dim[0]}x{dim[1]}_{max_t}steps_init{init}"
+        f"_seedsom{seed_som}_seedinit{seed_init}_cimatrix{C_matrix}")
 
-            i_matrix, org_names, mu = create_i_matrix(c)
-            sim = Simulation(dim=dim, max_t=max_t, save=path,
-                                        seed_som=s_som, seed_init=s_init, spread_conc=init, 
-                                        interaction_matrix=i_matrix)
-            results, results_summed, _ = sim.run()
+i_matrix, org_names, mu = create_i_matrix(C)
+sim = Simulation(dim=dim, max_t=max_t, save=path,
+                    seed_som=seed_som, seed_init=seed_init, spread_conc=init, 
+                    interaction_matrix=i_matrix)
+results, _, _ = sim.run()
 
-            start = time()
-            p = Patterning(results=results, path=path, plot_clusters=True, plot_distributions=True, 
-                           plot_conc=True, plot_characteristics=True, cutoff=3)
-            p.run()
+start = time()
+p = Patterning(results=results, path=path, plot_clusters=True, plot_distributions=True, 
+                plot_conc=True, plot_characteristics=True, cutoff=threshold)
+p.run()
 
-            end = time()
-            print(f"Running time: {round(end - start, 2)} seconds")
+end = time()
+print(f"For run with dimensions {dim}, initial conditions {init}, C {C_matrix}: ")
+print(f"Running time: {round(end - start, 2)} seconds")
 
-            print(f"Finished {path}")
+print(f"Finished {path}")
 
 
 # max_t = 365
