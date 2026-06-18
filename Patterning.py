@@ -13,6 +13,7 @@ import glob
 import scipy.stats as stats
 # from scipy.spatial.distance import jensenshannon
 from collections import deque
+import os
 
 class Patterning:
     def __init__(self, results, path, plot_clusters=False, plot_distributions=False, plot_conc=False, 
@@ -57,12 +58,15 @@ class Patterning:
                 Path(folder + f"/cutoff={self.cutoff}/figures/clusters/{org}").mkdir(parents=True, exist_ok=True)
             
         if self.plot_conc:
-            files = glob.glob(f"{folder}/figures/concentrations/*")
-            # for f in files:
-            #     shutil.rmtree(f)
-            Path(folder + f"/figures/concentrations").mkdir(parents=True, exist_ok=True)
-            for org in self.org_names:
-                Path(folder + f"/figures/concentrations/{org}").mkdir(parents=True, exist_ok=True)
+            if os.path.isdir(f"{folder}/figures/concentrations/*") and len(os.listdir(f"{folder}/figures/concentrations/*")) == 0:
+                self.plot_conc = False
+            else: 
+                files = glob.glob(f"{folder}/figures/concentrations/*")
+                # for f in files:
+                #     shutil.rmtree(f)
+                Path(folder + f"/figures/concentrations").mkdir(parents=True, exist_ok=True)
+                for org in self.org_names:
+                    Path(folder + f"/figures/concentrations/{org}").mkdir(parents=True, exist_ok=True)
         
         if self.plot_characteristics:
             Path(folder + f"/cutoff={self.cutoff}/figures/characteristics").mkdir(parents=True, exist_ok=True)
