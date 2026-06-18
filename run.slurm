@@ -7,7 +7,7 @@
 #SBATCH --mail-type=END,FAIL          # email status changes (NONE, BEGIN, END, FAIL, ALL)
 #SBATCH --time=3:00:00                # time limit 1h
 #SBATCH --output=output/output_%a.txt
-#SBATCH --error=output/error._%atxt 
+#SBATCH --error=output/error_%a.txt 
 #SBATCH --array=1-2
 
 # show actual node in output file, usefull for diagnostics
