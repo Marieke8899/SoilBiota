@@ -32,7 +32,7 @@ parser.add_argument('--dim', type=int, nargs=2,  default=[400, 400])
 parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--init', type=str, default='random')
 parser.add_argument('--C', type=float, default=0.8)
-parser.add_argument('--threshold', type=float, default=3)
+parser.add_argument('--threshold', type=float, nargs='+', default=[3])
 args = parser.parse_args()
 
 max_t = 365
@@ -41,28 +41,30 @@ seed_som = args.seed
 init = args.init
 C_matrix = args.C
 seed_init = seed_som + 10
-threshold = args.threshold
+thresholds = args.threshold
+
 
 path = (f"results/test/res_{dim[0]}x{dim[1]}_{max_t}steps_init{init}"
         f"_seedsom{seed_som}_seedinit{seed_init}_cimatrix{C_matrix}")
 
-i_matrix, org_names, mu = create_i_matrix(C)
+print(f"For run with dimensions {dim}, initial conditions {init}, C {C_matrix}: ")
+
+start = time()
+i_matrix, org_names, mu = create_i_matrix(C_matrix)
 sim = Simulation(dim=dim, max_t=max_t, save=path,
                     seed_som=seed_som, seed_init=seed_init, spread_conc=init, 
                     interaction_matrix=i_matrix)
 results, _, _ = sim.run()
+print(f"Time simulation: {round(time() - start, 2) / 60} minutes")
 
-start = time()
-p = Patterning(results=results, path=path, plot_clusters=True, plot_distributions=True, 
-                plot_conc=True, plot_characteristics=True, cutoff=threshold)
-p.run()
+for T in thresholds: 
+    start = time()
+    p = Patterning(results=results, path=path, plot_clusters=True, plot_distributions=True, 
+                    plot_conc=True, plot_characteristics=True, cutoff=T)
+    p.run()
 
-end = time()
-print(f"For run with dimensions {dim}, initial conditions {init}, C {C_matrix}: ")
-print(f"Running time: {round(end - start, 2)} seconds")
-
-print(f"Finished {path}")
-
+    end = time()            
+    print(f"Running time with threshold {T}: {round(end - start, 2)/60} minutes")
 
 # max_t = 365
 # dim = [400, 400]
