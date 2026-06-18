@@ -2,7 +2,6 @@ import itertools
 import time
 from datetime import datetime
 import warnings
-import multiprocessing as mp
 import shutil
 
 # from scipy.sparse.csgraph import laplacian
@@ -668,7 +667,7 @@ class Simulation:
                 date_time = str(datetime.now())
                 path = f"results/runs/res_{date_time}"
             else: 
-                path = self.save
+                path = f"{self.save}/results"
             if os.path.exists(path):
                 shutil.rmtree(path)
             os.makedirs(path)
