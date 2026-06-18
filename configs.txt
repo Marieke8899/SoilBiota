@@ -1,0 +1,2 @@
+--dim 20 20 --seed 0 --init 'random' --C 0.8 --threshold 3 5 10
+--dim 20 20 --seed 0 --init 'clusters' --C 0.8 --threshold 3 5 10
