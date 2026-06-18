@@ -144,7 +144,7 @@ class Patterning:
     def find_clusters(self):
         clusters = pd.DataFrame(index=self.results.index, columns=self.org_names, dtype=object)
         for org in self.org_names:
-            print(f"\t Starting {org} now!")
+            # print(f"\t Starting {org} now!")
             st = time()
             for t in self.results.index:
                 cl, lb = self.clustering_alg(self.conv.loc[t, org])
@@ -153,7 +153,7 @@ class Patterning:
 
                 if self.plot_clusters:
                     self.plot_cluster(lb, org, t)
-            print(f"\t\t Took {round(time() - st, 2)} seconds!")
+            # print(f"\t\t Took {round(time() - st, 2)} seconds!")
         return clusters
 
     def extend(self, data):
