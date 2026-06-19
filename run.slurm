@@ -2,13 +2,12 @@
 # parameters for slurm
 #SBATCH -J testrun
 #SBATCH -c 4                          # number of cores
-#SBATCH --gres=gpu:0                  # number of gpus 1, remove if you don't use gpu's
 #SBATCH --mem=128gb                     # Job memory request
 #SBATCH --mail-type=END,FAIL          # email status changes (NONE, BEGIN, END, FAIL, ALL)
 #SBATCH --time=5-0:00:00                # time limit 1h
 #SBATCH --output=output/output_%a.txt
 #SBATCH --error=output/error_%a.txt 
-#SBATCH --array=1-1%5
+#SBATCH --array=1-20%5
 
 # show actual node in output file, usefull for diagnostics
 hostname 
