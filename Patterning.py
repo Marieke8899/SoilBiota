@@ -69,53 +69,15 @@ class Patterning:
                     Path(folder + f"/figures/concentrations/{org}").mkdir(parents=True, exist_ok=True)
         
         if self.plot_characteristics:
+            files = glob.glob(f"{folder}/cutoff={self.cutoff}/figures/characteristics")
+            for f in files:
+                shutil.rmtree(f)
             Path(folder + f"/cutoff={self.cutoff}/figures/characteristics").mkdir(parents=True, exist_ok=True)
 
     def get_epsilon(self):
         data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
         eps = data['disp_range'][self.org_names]
         return dict(eps)
-
-    def check_uniform(self):
-        print("checking uniformity")
-        start = time()
-        pvals = pd.DataFrame(index=self.results.index, columns=self.org_names)
-        for org in self.org_names:
-            print(f"\t checking uniformity of {org}")
-            for t in self.results.index:
-                conc = self.results.loc[t, org]
-                p = conc.ravel()
-                p = p / p.sum()
-
-                # total_conc = conc.sum()
-                # conc_pdf = np.ravel(conc) / total_conc
-                # conc_cdf = conc_pdf.cumsum()
-                # pdf_unif = 1 / np.prod(self.dim)
-                # pvals.at[t, org] = round(stats.kstest(conc_pdf, "uniform").pvalue, 5)
-
-                # not uniform when pval < alpha
-                conc = conc.ravel()
-                expected = np.full_like(conc, conc.mean())
-                chi2 = np.sum((conc - expected)**2 / expected)
-                df = len(conc) - 1
-                p = stats.chi2.sf(chi2, df)
-                pvals.at[t, org] = round(p, 5)
-
-                # u = np.ones_like(p) / len(p)
-                # js = jensenshannon(p, u)**2
-                # pvals.at[t, org] = round(js, 5)
-
-                # u = np.ones_like(p)/len(p)
-                # H = np.sqrt(0.5*np.sum((np.sqrt(p)-np.sqrt(u))**2))
-                # pvals.at[t, org] = H
-
-                # uniformity = stats.entropy(p) / np.log(len(p))
-                # pvals.at[t, org] = uniformity
-                
-                
-        pvals.to_csv(f"{self.path}/results/uniformity.csv")
-        print(f"checking uniformity took {round(time() - start, 2)} seconds")
-        return pvals
 
     def to_agents(self, data):
         """
@@ -144,11 +106,8 @@ class Patterning:
     def find_clusters(self):
         clusters = pd.DataFrame(index=self.results.index, columns=self.org_names, dtype=object)
         for org in self.org_names:
-            # print(f"\t Starting {org} now!")
-            st = time()
             for t in self.results.index:
-                cl, lb = self.clustering_alg(self.conv.loc[t, org])
-                # lb_big, lb_orig, cl, ar = self.clustering_alg(self.conv.loc[t, org], org)
+                cl, lb = self.clustering_alg(self.conv.loc[t, org], org)
                 clusters.at[t, org] = cl
 
                 if self.plot_clusters:
@@ -156,27 +115,7 @@ class Patterning:
             # print(f"\t\t Took {round(time() - st, 2)} seconds!")
         return clusters
 
-    def extend(self, data):
-        extended = np.hstack((data, data))
-        extended = np.vstack((extended, extended))
-        return extended
-    
-    def convert_back(self, labels, num):
-        cl_size = np.zeros(num+1)
-        for l in range(1, num + 1):
-            cl_size[l] = (labels == l).sum()
-
-        final_labels = np.zeros(self.dim)
-        for i in range(self.dim[0]):
-            for j in range(self.dim[1]):
-                ls = [labels[i,j], labels[i + self.dim[0], j], 
-                        labels[i, j + self.dim[1]], labels[i + self.dim[0], j + self.dim[1]]]
-                cl_sizes = [cl_size[l] for l in ls]
-                final_labels[i,j] = ls[np.argmax(cl_sizes)]
-        
-        return final_labels
-
-    def clustering_alg(self, grid):
+    def clustering_alg(self, grid, org):
         """
         Find all clusters in a grid with periodic boundary conditions, and the coordinates of 
         the cluster as a cluster (so all points are neighbors).
@@ -187,6 +126,10 @@ class Patterning:
             where the keys are the coordinates in the grid, and the value is the coordinate in the cluster itself. 
         """
         grid = grid >= self.cutoff
+        diameter = int(self.epsilon[org]) * 2 + 1
+        kernel = np.ones([diameter, diameter])
+        grid = convolve2d(grid, kernel, mode="same", boundary="wrap")
+        grid = grid > 0
 
         Nx = self.dim[0]
         Ny = self.dim[1]
@@ -418,13 +361,26 @@ class Patterning:
                 mva[mva == 0] = np.nan
             ax.plot(mva, label=org, color=self.colors[org])
         
-        plt.title(title)
-        plt.legend(bbox_to_anchor=(1, 1), loc="upper left")
+        # plt.title(title)
+        plt.legend()
         plt.ylabel(ylabel)
         plt.xlabel("Days")
-        save_path = f"{self.path}/cutoff={self.cutoff}/figures/characteristics/{name}_withzeros.png" if zeros \
-                        else f"{self.path}/cutoff={self.cutoff}/figures/characteristics/{name}_nozeros.png"
+        save_path = f"{self.path}/cutoff={self.cutoff}/figures/characteristics/{name}_legend.png"
+        plt.savefig(save_path, bbox_inches='tight')
+        plt.close()
 
+        fig, ax = plt.subplots()
+
+        for org in data_mva.columns:
+            mva = data_mva[org]
+            if not zeros: 
+                mva[mva == 0] = np.nan
+            ax.plot(mva, label=org, color=self.colors[org])
+
+        # plt.title(title)
+        plt.ylabel(ylabel)
+        plt.xlabel("Days")
+        save_path = f"{self.path}/cutoff={self.cutoff}/figures/characteristics/{name}_nolegend.png"
         plt.savefig(save_path, bbox_inches='tight')
         plt.close()
 
@@ -441,15 +397,19 @@ class Patterning:
         #             'Number of agents', 'Number of agents', 'Number of agents',
         #             'Density', 'Density', 'Density']
 
-        cols = ['area_mode', 'num_agents_mode', 'density_mode', 'asp_ratio_mode']
-        titles = ['Mode area', 'Mode number of agents', 'Mode density', 'Mode aspect ratio']
-        ylabels = ['Grid cells', 'Number of agents', '# agents / grid cell', 'λ1/λ2']
+        cols = ['area_mode', 'num_agents_mode', 'density_mode', 'asp_ratio_mode', 'num_clusters']
+        titles = ['Mode area', 'Mode number of agents', 'Mode density', 'Mode aspect ratio', 'Number of clusters']
+        ylabels = ['# grid cells', '# agents', '# agents / # grid cells', 'aspect ratio', '# clusters']
         names = cols
 
         for i in range(len(cols)):
-            for z in [True, False]:
-                data = chars[cols[i]]
-                self.plot_mva(window=window, data=data, title=titles[i], ylabel=ylabels[i], name=names[i], zeros=z)
+            # for z in [True, False]:
+            data = chars[cols[i]]
+            # if '0.2' in self.path and 'initrandom' in self.path:
+            #     legend = True
+            # else:
+            #     legend = False
+            self.plot_mva(window=window, data=data, title=titles[i], ylabel=ylabels[i], name=names[i], zeros=True)
 
     def run(self):
         if self.plot_conc:
