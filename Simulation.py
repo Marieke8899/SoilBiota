@@ -1,11 +1,7 @@
-import itertools
 import time
 from datetime import datetime
 import warnings
 import shutil
-
-# from scipy.sparse.csgraph import laplacian
-
 import Grid
 import Organism
 import numpy as np
@@ -13,11 +9,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression
 from matplotlib.widgets import Slider
-import matplotlib
-from matplotlib import animation
 import os
 import imageio.v2 as imageio
-import math
 from tqdm import tqdm
 
 
@@ -61,7 +54,6 @@ class Simulation:
         self.SOM_avg = self.get_SOM_avg(gram_per_cell=gram_per_cell)
         if taxis:
             self.trophic_network = self.get_trophic_network()
-
 
     def init_interaction_matrix(self, interaction_matrix):
         """
