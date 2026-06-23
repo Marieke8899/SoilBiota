@@ -7,7 +7,7 @@
 #SBATCH --time=5-0:00:00                # time limit 1h
 #SBATCH --output=output/output_%a.txt
 #SBATCH --error=output/error_%a.txt 
-#SBATCH --array=1-2%4  
+#SBATCH --array=1-20%4  
 
 # show actual node in output file, usefull for diagnostics
 hostname 
