@@ -1,5 +1,4 @@
---T 5 --dim 40 40 --seed 0 --init random --C 0.8 --threshold 3 5 10
---T 5 --dim 40 40 --seed 0 --init 'random' --C 0.8 --threshold 3 5 10
+--dim 400 400 --seed 0 --init random --C 0.8 --threshold 3 5 10
 --dim 400 400 --seed 1 --init random --C 0.8 --threshold 3 5 10
 --dim 400 400 --seed 2 --init random --C 0.8 --threshold 3 5 10
 --dim 400 400 --seed 3 --init random --C 0.8 --threshold 3 5 10
