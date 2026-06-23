@@ -28,6 +28,7 @@ def create_i_matrix(c, noise=False):
     return i_matrix.values, org_names, mu
 
 parser = argparse.ArgumentParser()
+parser.add_argument('--T', type=int, default=365)
 parser.add_argument('--dim', type=int, nargs=2,  default=[400, 400])
 parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--init', type=str, default='random')
@@ -35,7 +36,7 @@ parser.add_argument('--C', type=float, default=0.8)
 parser.add_argument('--threshold', type=float, nargs='+', default=[3])
 args = parser.parse_args()
 
-max_t = 365
+max_t = args.T
 dim = args.dim
 seed_som = args.seed
 init = args.init
