@@ -269,43 +269,44 @@ class Patterning:
         return characteristics
 
     def plot_distr(self, chars):
-        summ_chars = pd.DataFrame()
+        try: 
+            summ_chars = {}
+            summ_chars['num_clusters'] = chars.groupby(level='org')['num_clusters'].apply(list)
+            summ_chars['areas'] = chars.groupby(level='org')['area_cluster'].apply(lambda x: list(chain.from_iterable(x)))
+            summ_chars['num_agents'] = chars.groupby(level='org')['num_agents'].apply(lambda x: list(chain.from_iterable(x)))
+            summ_chars['density'] = chars.groupby(level='org')['density'].apply(lambda x: list(chain.from_iterable(x)))
+            summ_chars = pd.DataFrame.from_dict(summ_chars)
 
-        summ_chars = {}
-        summ_chars['num_clusters'] = chars.groupby(level='org')['num_clusters'].apply(list)
-        summ_chars['areas'] = chars.groupby(level='org')['area_cluster'].apply(lambda x: list(chain.from_iterable(x)))
-        summ_chars['num_agents'] = chars.groupby(level='org')['num_agents'].apply(lambda x: list(chain.from_iterable(x)))
-        summ_chars['density'] = chars.groupby(level='org')['density'].apply(lambda x: list(chain.from_iterable(x)))
-        summ_chars = pd.DataFrame.from_dict(summ_chars)
+            xlabels = {'num_clusters': '# clusters', 
+                        'areas': '# grid cells', 
+                        'num_agents': '# agents', 
+                        'density': '# agents / grid cell'}
+            titles = {'num_clusters': 'Number of clusters', 
+                        'areas': 'Area', 
+                        'num_agents': 'Number of agents', 
+                        'density': 'Density'}
+            xmaxs = {'num_clusters': chars['num_clusters'].max(), 
+                        'areas': self.area, 
+                        'num_agents': max(list(chain.from_iterable(chars['num_agents']))), 
+                        'density': max(list(chain.from_iterable(chars['density'])))}
 
-        xlabels = {'num_clusters': '# clusters', 
-                    'areas': '# grid cells', 
-                    'num_agents': '# agents', 
-                    'density': '# agents / grid cell'}
-        titles = {'num_clusters': 'Number of clusters', 
-                    'areas': 'Area', 
-                    'num_agents': 'Number of agents', 
-                    'density': 'Density'}
-        xmaxs = {'num_clusters': chars['num_clusters'].max(), 
-                    'areas': self.area, 
-                    'num_agents': max(list(chain.from_iterable(chars['num_agents']))), 
-                    'density': max(list(chain.from_iterable(chars['density'])))}
-
-        for org in summ_chars.index:
-            for col in summ_chars.columns:
-                summ = summ_chars.loc[(org, col)]
-                if len(np.unique(summ)) > 1:
-                    kde = stats.gaussian_kde(summ, bw_method=0.2)
-                    xmax = xmaxs[col]
-                    x = np.linspace(0, xmax, 500)
-                    y = kde(x)
-                    plt.plot(x, y, color=self.colors[org])
-                    plt.xlim(0, xmax)
-                    plt.xlabel(xlabels[col])
-                    plt.ylabel("Probability")
-                    plt.title(f"{titles[col]} ({org})")
-                    plt.savefig(f"{self.path}/cutoff={self.cutoff}/figures/distributions/{col}_{org}.png", bbox_inches='tight')
-                    plt.close()
+            for org in summ_chars.index:
+                for col in summ_chars.columns:
+                    summ = summ_chars.loc[(org, col)]
+                    if len(np.unique(summ)) > 1:
+                        kde = stats.gaussian_kde(summ, bw_method=0.2)
+                        xmax = xmaxs[col]
+                        x = np.linspace(0, xmax, 500)
+                        y = kde(x)
+                        plt.plot(x, y, color=self.colors[org])
+                        plt.xlim(0, xmax)
+                        plt.xlabel(xlabels[col])
+                        plt.ylabel("Probability")
+                        plt.title(f"{titles[col]} ({org})")
+                        plt.savefig(f"{self.path}/cutoff={self.cutoff}/figures/distributions/{col}_{org}.png", bbox_inches='tight')
+                        plt.close()
+        except ValueError:
+            print(f"Did not make characteristics plots because there are no clusters.")
 
     def plot_concentrations(self):
         for org in self.org_names:
@@ -426,7 +427,7 @@ class Patterning:
 # start = time()
 # path = "results/runs_vip/smaller_runs/res_50x50_365steps_initclusters_seedsom0_seedinit10_cimatrix0.8"
 # res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=False, plot_characteristics=True, 
+# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
 #                cutoff=10)
 # p.run()
 # print(f"Dim: 50 x 50. \n " +
