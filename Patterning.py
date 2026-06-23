@@ -419,8 +419,6 @@ class Patterning:
         characteristics = self.characterize(clusters)
         if self.plot_characteristics: 
             self.plot_characteristics_mva(characteristics)
-        # self.results = None
-        # self.conv = None
 
         
 
