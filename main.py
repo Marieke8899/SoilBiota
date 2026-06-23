@@ -50,14 +50,14 @@ path = (f"results/final_runs/res_{dim[0]}x{dim[1]}_{max_t}steps_init{init}"
 
 print(f"For run with dimensions {dim}, initial conditions {init}, C {C_matrix}: ")
 
-# start = time()
-# i_matrix, org_names, mu = create_i_matrix(C_matrix)
-# sim = Simulation(dim=dim, max_t=max_t, save=path,
-#                     seed_som=seed_som, seed_init=seed_init, spread_conc=init, 
-#                     interaction_matrix=i_matrix)
-# results, _, _ = sim.run()
-# print(f"Time simulation: {round(time() - start, 2) / 60} minutes")
-results = pd.read_pickle(f'{path}/results/results.pkl')
+start = time()
+i_matrix, org_names, mu = create_i_matrix(C_matrix)
+sim = Simulation(dim=dim, max_t=max_t, save=path,
+                    seed_som=seed_som, seed_init=seed_init, spread_conc=init, 
+                    interaction_matrix=i_matrix)
+results, _, _ = sim.run()
+print(f"Time simulation: {round(time() - start, 2) / 60} minutes")
+# results = pd.read_pickle(f'{path}/results/results.pkl')
 
 for T in thresholds: 
     start = time()
