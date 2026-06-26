@@ -64,7 +64,7 @@ for char in chars:
 
                 for seed1 in range(5):
                     path1 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed1}_seedinit{10+seed1}_cimatrix{C}/cutoff={omega}.0"
-                    data1 = pd.read_pickle(f"{path1}/results/cluster_characteristics.pkl")[char]
+                    data1 = pd.read_pickle(f"{path1}/results/characteristics.pkl")[char]
                     for seed2 in range(seed1 + 1, 5):
                         path2 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed2}_seedinit{10+seed2}_cimatrix{C}"
                         data2 = pd.read_pickle(f"{path2}/results/cluster_characteristics.pkl")[char]
