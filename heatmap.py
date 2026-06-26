@@ -80,7 +80,7 @@ for C in [0.2, 0.8]:
 
                 df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
                 ax = axes[row, col]
-                ax.imshow(df_SMAPE.astype(float), cmap ="Greens", vmin=0, vmax=15, aspect='auto')
+                ax.imshow(df_SMAPE.astype(float), cmap ="Greens", vmin=0, vmax=20, aspect='auto')
                 ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
                 ax.tick_params(axis='y', which='both', left=False, right=False, labelleft=False)
                 ax.set_xticks(np.arange(-0.5, 5, 1), minor=True)
