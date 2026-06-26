@@ -44,9 +44,9 @@ colors = colors = pd.read_csv("data/colors.csv", index_col=0)['color'].to_dict()
 
 chars = ['num_clusters', 'area_mode', 'num_agents_mode', 'density_mode', 'asp_ratio_mode']
 # titles = ['Mode area', 'Mode number of agents', 'Mode density', 'Mode aspect ratio', 'Number of clusters']
-char_labels = {'area_mode': '# grid cells', 'num_agents_mode': '# agents', 
-               'density_mode': '# agents / # grid cells', 'asp_ratio_mode': 'aspect ratio', 
-               'num_clusters': '# clusters'}
+char_labels = {'area_mode': 'Area', 'num_agents_mode': 'Number of agents', 
+               'density_mode': 'Density', 'asp_ratio_mode': 'aspect ratio', 
+               'num_clusters': 'Number of clusters'}
 
 setting_labels = {"clusters": "clustered", "random": "random"}
 
