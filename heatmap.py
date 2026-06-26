@@ -49,7 +49,7 @@ char_labels = {'area_mode': '# grid cells', 'num_agents_mode': '# agents',
                'num_clusters': '# clusters'}
 
 setting_labels = {"clusters": "clustered", "random": "random"}
-fig, axes = plt.subplots(12, 5, figsize=(20, 16))
+fig, axes = plt.subplots(12, 5, figsize=(30, 16))
 plt.subplots_adjust(wspace=0.05, hspace=0.05)
 col = -1
 for char in chars:
@@ -60,23 +60,23 @@ for char in chars:
             for omega in [3, 5, 10]:
                 row += 1
 
-                df_SMAPE = pd.DataFrame(np.zeros((5,5)))
-                for seed1 in range(5):
-                    path1 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed1}_seedinit{10+seed1}_cimatrix{C}/cutoff={omega}.0"
-                    data1 = pd.read_pickle(f"{path1}/results/characteristics.pkl")[char]
-                    for seed2 in range(seed1 + 1, 5):
-                        path2 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed2}_seedinit{10+seed2}_cimatrix{C}/cutoff={omega}.0"
-                        data2 = pd.read_pickle(f"{path2}/results/characteristics.pkl")[char]
+                # df_SMAPE = pd.DataFrame(np.zeros((5,5)))
+                # for seed1 in range(5):
+                #     path1 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed1}_seedinit{10+seed1}_cimatrix{C}/cutoff={omega}.0"
+                #     data1 = pd.read_pickle(f"{path1}/results/characteristics.pkl")[char]
+                #     for seed2 in range(seed1 + 1, 5):
+                #         path2 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed2}_seedinit{10+seed2}_cimatrix{C}/cutoff={omega}.0"
+                #         data2 = pd.read_pickle(f"{path2}/results/characteristics.pkl")[char]
 
-                        error = sMAPE(data1, data2)
-                        error = error.sum() / len(org_names)
+                #         error = sMAPE(data1, data2)
+                #         error = error.sum() / len(org_names)
 
-                        df_SMAPE.loc[seed1, seed2] = error
-                        df_SMAPE.loc[seed2, seed1] = error
+                #         df_SMAPE.loc[seed1, seed2] = error
+                #         df_SMAPE.loc[seed2, seed1] = error
 
-                df_SMAPE.to_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv")
+                # df_SMAPE.to_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv")
 
-                # df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
+                df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
                 ax = axes[row, col]
                 ax.imshow(df_SMAPE.astype(float), cmap ="Greens", vmin=0, vmax=100, aspect='auto')
                 ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
@@ -85,9 +85,9 @@ for char in chars:
                 ax.set_yticks(np.arange(-0.5, 5, 1), minor=True)
                 ax.grid(which="minor")
                 for (i, j), z in np.ndenumerate(df_SMAPE.values):
-                    ax.text(j, i, '{:0.1f}'.format(z), ha='center', va='center', fontsize=15)
+                    ax.text(j, i, '{:0.1f}'.format(z), ha='center', va='center', fontsize=13)
                 if col == 0:
-                    ax.set_ylabel(f"C={C}\n{setting_labels[init]}\nω={omega}",fontsize=20,rotation=90,labelpad=25,va='center')
+                    ax.set_ylabel(f"C={C}\n{setting_labels[init]}\nω={omega}",fontsize=20,rotation=90,labelpad=40,va='center')
                 if row == 0:
                     ax.set_title(char_labels[char], fontsize=20)
 fig.savefig(f"results/plots_heatmap/heatmap_pairwise_SMAPE.png", bbox_inches="tight", dpi=200)
