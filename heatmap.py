@@ -87,10 +87,10 @@ for C in [0.2, 0.8]:
                 ax.set_yticks(np.arange(-0.5, 5, 1), minor=True)
                 ax.grid(which="minor")
                 for (i, j), z in np.ndenumerate(df_SMAPE.values):
-                    ax.text(j, i, '{:0.1f}'.format(z), ha='center', va='center', fontsize=13)
+                    ax.text(j, i, '{:0.1f}'.format(z), ha='center', va='center', fontsize=16)
                 if col == 0:
                     # ax.set_ylabel(f"C={C}\n{setting_labels[init]}\nω={omega}",fontsize=20,rotation=90,labelpad=40,va='center')
-                    ax.set_ylabel(f"ω={omega}",fontsize=17,rotation=90,labelpad=10,va='center')
+                    ax.set_ylabel(f"ω={omega}",fontsize=20,rotation=90,labelpad=10,va='center')
                 if row == 0:
-                    ax.set_title(char_labels[char], fontsize=17)
+                    ax.set_title(char_labels[char], fontsize=20)
         fig.savefig(f"results/plots_heatmap/heatmap_pairwise_SMAPE_init{init}_C{C}.png", bbox_inches="tight", dpi=200)
