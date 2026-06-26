@@ -69,7 +69,7 @@ for char in chars:
                         path2 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed2}_seedinit{10+seed2}_cimatrix{C}/cutoff={omega}.0"
                         data2 = pd.read_pickle(f"{path2}/results/characteristics.pkl")[char]
 
-                        error = sMAPE(data1, data2, org_names)
+                        error = sMAPE(data1, data2)
                         error = error.sum() / len(org_names)
 
                         df_SMAPE.loc[seed1, seed2] = error
