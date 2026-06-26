@@ -75,7 +75,6 @@ for char in chars:
                         df_SMAPE.loc[seed2, seed1] = error
 
                 df_SMAPE.to_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv")
-                fig, ax = plt.subplots()
 
                 # df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
                 ax = axes[row, col]
@@ -91,4 +90,4 @@ for char in chars:
                     ax.set_ylabel(f"C={C}\n{setting_labels[init]}\nω={omega}",fontsize=20,rotation=90,labelpad=25,va='center')
                 if row == 0:
                     ax.set_title(char_labels[char], fontsize=20)
-plt.savefig(f"results/plots_heatmap/heatmap_pairwise_SMAPE.png", bbox_inches="tight", dpi=200)
+fig.savefig(f"results/plots_heatmap/heatmap_pairwise_SMAPE.png", bbox_inches="tight", dpi=200)
