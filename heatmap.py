@@ -53,7 +53,7 @@ setting_labels = {"clusters": "clustered", "random": "random"}
 for C in [0.2, 0.8]:
     for init in ["random", "clusters"]:
         col = -1
-        fig, axes = plt.subplots(12, 12, figsize=(40, 14))
+        fig, axes = plt.subplots(4, 5, figsize=(16,16))
         plt.subplots_adjust(wspace=0.05, hspace=0.05)
         
         for char in chars:
