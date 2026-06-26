@@ -61,7 +61,6 @@ for char in chars:
                 row += 1
 
                 df_SMAPE = pd.DataFrame(np.zeros((5,5)))
-
                 for seed1 in range(5):
                     path1 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed1}_seedinit{10+seed1}_cimatrix{C}/cutoff={omega}.0"
                     data1 = pd.read_pickle(f"{path1}/results/characteristics.pkl")[char]
@@ -75,10 +74,10 @@ for char in chars:
                         df_SMAPE.loc[seed1, seed2] = error
                         df_SMAPE.loc[seed2, seed1] = error
 
-                df_SMAPE.to_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_{char}.csv")
+                df_SMAPE.to_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv")
                 fig, ax = plt.subplots()
 
-                # df_SMAPE = pd.read_csv(f"results/characteristics/heatmaps_SMAPE/pairwise_SMAPE_init{init}_C{C}_{char}.csv", index_col=0)
+                # df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
                 ax = axes[row, col]
                 ax.imshow(df_SMAPE.astype(float), cmap ="Greens", vmin=0, vmax=100, aspect='auto')
                 ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
@@ -92,4 +91,4 @@ for char in chars:
                     ax.set_ylabel(f"C={C}\n{setting_labels[init]}\nω={omega}",fontsize=20,rotation=90,labelpad=25,va='center')
                 if row == 0:
                     ax.set_title(char_labels[char], fontsize=20)
-plt.savefig(f"results/characteristics/heatmaps_SMAPE/plots/pairwise_SMAPE_all.png", bbox_inches="tight")
+plt.savefig(f"results/plots_heatmap/heatmap_pairwise_SMAPE.png", bbox_inches="tight", dpi=200)
