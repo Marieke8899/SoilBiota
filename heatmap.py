@@ -53,7 +53,7 @@ setting_labels = {"clusters": "clustered", "random": "random"}
 for C in [0.2, 0.8]:
     for init in ["random", "clusters"]:
         col = -1
-        fig, axes = plt.subplots(3, 5, figsize=(12,12))
+        fig, axes = plt.subplots(3, 5, figsize=(16,16))
         plt.subplots_adjust(wspace=0.05, hspace=0.05)
         
         for char in chars:
@@ -80,7 +80,7 @@ for C in [0.2, 0.8]:
 
                 df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
                 ax = axes[row, col]
-                ax.imshow(df_SMAPE.astype(float), cmap ="Greens", vmin=0, vmax=100, aspect='auto')
+                ax.imshow(df_SMAPE.astype(float), cmap ="Greens", vmin=0, vmax=3, aspect='auto')
                 ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
                 ax.tick_params(axis='y', which='both', left=False, right=False, labelleft=False)
                 ax.set_xticks(np.arange(-0.5, 5, 1), minor=True)
