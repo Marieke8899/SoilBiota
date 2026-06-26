@@ -53,7 +53,7 @@ setting_labels = {"clusters": "clustered", "random": "random"}
 for C in [0.2, 0.8]:
     for init in ["random", "clusters"]:
         col = -1
-        fig, axes = plt.subplots(3, 5, figsize=(16,16))
+        fig, axes = plt.subplots(3, 5, figsize=(20,16))
         plt.subplots_adjust(wspace=0.05, hspace=0.05)
         
         for char in chars:
@@ -90,7 +90,7 @@ for C in [0.2, 0.8]:
                     ax.text(j, i, '{:0.1f}'.format(z), ha='center', va='center', fontsize=13)
                 if col == 0:
                     # ax.set_ylabel(f"C={C}\n{setting_labels[init]}\nω={omega}",fontsize=20,rotation=90,labelpad=40,va='center')
-                    ax.set_ylabel(f"ω={omega}",fontsize=20,rotation=90,labelpad=25,va='center')
+                    ax.set_ylabel(f"ω={omega}",fontsize=17,rotation=90,labelpad=25,va='center')
                 if row == 0:
-                    ax.set_title(char_labels[char], fontsize=20)
+                    ax.set_title(char_labels[char], fontsize=17)
         fig.savefig(f"results/plots_heatmap/heatmap_pairwise_SMAPE_init{init}_C{C}.png", bbox_inches="tight", dpi=200)
