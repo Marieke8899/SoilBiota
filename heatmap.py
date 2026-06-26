@@ -60,7 +60,7 @@ for char in chars:
             for omega in [3, 5, 10]:
                 row += 1
 
-                df_SMAPE = pd.DataFrame(np.zeros(5,5))
+                df_SMAPE = pd.DataFrame(np.zeros((5,5)))
 
                 for seed1 in range(5):
                     path1 = f"{start}/res_400x400_365steps_init{init}_seedsom{seed1}_seedinit{10+seed1}_cimatrix{C}/cutoff={omega}"
