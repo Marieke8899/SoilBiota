@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import pickle
 
 
 def sMAPE(x, xhat):
@@ -142,7 +143,8 @@ for char in chars:
 
                         errors[(seed1, seed2)] = error
 
-                errors.to_pickle(f"results/plots_SMAPE/pairwise_SMAPE_t_init{init}_C{C}_cutoff{omega}_{char}.csv")
+                with open(f"results/plots_SMAPE/pairwise_SMAPE_t_init{init}_C{C}_cutoff{omega}_{char}.pickle", 'wb') as handle:
+                    pickle.dump(errors, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
                 # df_SMAPE = pd.read_csv(f"results/plots_heatmap/pairwise_SMAPE_init{init}_C{C}_cutoff{omega}_{char}.csv", index_col=0)
                 # ax = axes[row, col]
