@@ -137,7 +137,7 @@ for char in chars:
 
                         error = sMAPE_t(data1, data2)
                         print(error.shape)
-                        error = error.sum(axis=0) / len(org_names)
+                        error = error.sum(axis=1) / len(org_names)
                         print(error.shape)
 
                         errors[(seed1, seed2)] = error
