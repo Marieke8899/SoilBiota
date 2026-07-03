@@ -24,9 +24,9 @@ class Patterning:
         self.plot_distributions = plot_distributions
         self.plot_characteristics = plot_characteristics
         self.cutoff = cutoff
-        self.org_names = ["bacteria", "fungi", "nematodes_root", "nematodes_bact", "nematodes_fungi", 
-                            "nematodes_omni", "mites_fungi", "mites_omni", "springtails"]
-        # self.org_names = ["fungi"]
+        # self.org_names = ["bacteria", "fungi", "nematodes_root", "nematodes_bact", "nematodes_fungi", 
+        #                     "nematodes_omni", "mites_fungi", "mites_omni", "springtails"]
+        self.org_names = ["springtails"]
         self.results = self.to_agents(results[self.org_names])
         self.epsilon = self.get_epsilon()
         self.make_folders()
@@ -206,8 +206,6 @@ class Patterning:
                     grid[coords_connected[:,0], coords_connected[:, 1]] = 1
 
                     lb, num = skm.label(grid, connectivity=1, return_num=True)
-                    if num > 1:
-                        print("HEY")
                     props = skm.regionprops(lb)
                     lambda1 = props[0].major_axis_length
                     lambda2 = props[0].minor_axis_length
@@ -275,20 +273,24 @@ class Patterning:
             summ_chars['areas'] = chars.groupby(level='org')['area_cluster'].apply(lambda x: list(chain.from_iterable(x)))
             summ_chars['num_agents'] = chars.groupby(level='org')['num_agents'].apply(lambda x: list(chain.from_iterable(x)))
             summ_chars['density'] = chars.groupby(level='org')['density'].apply(lambda x: list(chain.from_iterable(x)))
+            summ_chars['aspect_ratio'] = chars.groupby(level='org')['asp_ratio'].apply(lambda x: list(chain.from_iterable(x)))
             summ_chars = pd.DataFrame.from_dict(summ_chars)
 
             xlabels = {'num_clusters': '# clusters', 
                         'areas': '# grid cells', 
                         'num_agents': '# agents', 
-                        'density': '# agents / grid cell'}
+                        'density': '# agents / grid cell', 
+                        'aspect_ratio': 'aspect ratio'}
             titles = {'num_clusters': 'Number of clusters', 
                         'areas': 'Area', 
                         'num_agents': 'Number of agents', 
-                        'density': 'Density'}
+                        'density': 'Density', 
+                        'aspect_ratio': 'Aspect ratio'}
             xmaxs = {'num_clusters': chars['num_clusters'].max(), 
                         'areas': self.area, 
                         'num_agents': max(list(chain.from_iterable(chars['num_agents']))), 
-                        'density': max(list(chain.from_iterable(chars['density'])))}
+                        'density': max(list(chain.from_iterable(chars['density']))), 
+                        'aspect_ratio': max(list(chain.from_iterable(chars['asp_ratio'])))}
 
             for org in summ_chars.index:
                 for col in summ_chars.columns:
@@ -421,6 +423,12 @@ class Patterning:
         if self.plot_characteristics: 
             self.plot_characteristics_mva(characteristics)
 
+
+path = 'results/test/400x400_cluster'
+res = pd.read_pickle('../Results_cluster/figures/results.pkl')
+p = Patterning(res, path, plot_clusters=False, plot_distributions=False, plot_conc=False, plot_characteristics=False, 
+               cutoff=10)
+p.run()
         
 
 

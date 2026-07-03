@@ -66,7 +66,6 @@ class Simulation:
         n = len(self.org_names)
         if interaction_matrix is None:
             matrix = self.create_i_matrix()
-            # return matrix
         elif type(interaction_matrix) == list:
             if len(interaction_matrix) == n:
                 temp = [len(interaction_matrix[i]) == n for i in range(n)]
@@ -74,11 +73,9 @@ class Simulation:
                     if self.print:
                         print("Initialized interaction matrix successfully.")
                     matrix = np.array(interaction_matrix)
-                    # return matrix
         elif isinstance(interaction_matrix, np.ndarray):
             if interaction_matrix.shape == (n,n):
                 matrix = interaction_matrix
-                # return interaction_matrix
         matrix = matrix / self.gram_per_cell
         return matrix
 
@@ -136,7 +133,6 @@ class Simulation:
             if death_rates is None:
                 death_rate = data.loc[org]["death_rate"]
             else: 
-                # death_rate is a dictionary
                 death_rate = data.loc[org]["death_rate"]
                 for sp in death_rates.keys():
                     if sp == org:
