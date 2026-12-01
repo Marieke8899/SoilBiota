@@ -24,9 +24,8 @@ class Patterning:
         self.plot_distributions = plot_distributions
         self.plot_characteristics = plot_characteristics
         self.cutoff = cutoff
-        # self.org_names = ["bacteria", "fungi", "nematodes_root", "nematodes_bact", "nematodes_fungi", 
-        #                     "nematodes_omni", "mites_fungi", "mites_omni", "springtails"]
-        self.org_names = ["springtails"]
+        self.org_names = ["bacteria", "fungi", "nematodes_root", "nematodes_bact", "nematodes_fungi", 
+                            "nematodes_omni", "mites_fungi", "mites_omni", "springtails"]
         self.results = self.to_agents(results[self.org_names])
         self.epsilon = self.get_epsilon()
         self.make_folders()
@@ -36,13 +35,14 @@ class Patterning:
         self.conv = self.convolution()
 
     def make_folders(self):
+        """
+        Makes the folders to store figures and results. 
+        """
         folder = self.path
-        # Path(folder).mkdir(parents=True, exist_ok=True)
         Path(folder + "/figures").mkdir(parents=True, exist_ok=True)
         Path(folder + "/results").mkdir(parents=True, exist_ok=True)
         Path(folder + f"/cutoff={self.cutoff}/figures").mkdir(parents=True, exist_ok=True)
         Path(folder + f"/cutoff={self.cutoff}/results").mkdir(parents=True, exist_ok=True)
-        # Path(folder + "/figures/convex_hulls").mkdir(parents=True, exist_ok=True)
         if self.plot_distributions:
             files = glob.glob(f"{folder}/cutoff={self.cutoff}/figures/distributions")
             for f in files:
@@ -62,8 +62,6 @@ class Patterning:
                 self.plot_conc = False
             else: 
                 files = glob.glob(f"{folder}/figures/concentrations/*")
-                # for f in files:
-                #     shutil.rmtree(f)
                 Path(folder + f"/figures/concentrations").mkdir(parents=True, exist_ok=True)
                 for org in self.org_names:
                     Path(folder + f"/figures/concentrations/{org}").mkdir(parents=True, exist_ok=True)
@@ -75,6 +73,9 @@ class Patterning:
             Path(folder + f"/cutoff={self.cutoff}/figures/characteristics").mkdir(parents=True, exist_ok=True)
 
     def get_epsilon(self):
+        """
+        Returns a dictionary of the dispersal rates. 
+        """
         data = pd.read_csv("data/orgs_per_gram.csv", index_col=0)
         eps = data['disp_range'][self.org_names]
         return dict(eps)
@@ -95,6 +96,9 @@ class Patterning:
         return num_agents
 
     def convolution(self):
+        """
+        Calculates and returns the convolution of the results. 
+        """
         conv = pd.DataFrame(index=self.results.index, columns=self.org_names, dtype=object)
         for org in self.org_names:
             for t in self.results.index:
@@ -104,6 +108,9 @@ class Patterning:
         return conv
     
     def find_clusters(self):
+        """
+        Finds clusters for all organisms. 
+        """
         clusters = pd.DataFrame(index=self.results.index, columns=self.org_names, dtype=object)
         for org in self.org_names:
             for t in self.results.index:
@@ -112,7 +119,6 @@ class Patterning:
 
                 if self.plot_clusters:
                     self.plot_cluster(lb, org, t)
-            # print(f"\t\t Took {round(time() - st, 2)} seconds!")
         return clusters
 
     def clustering_alg(self, grid, org):
@@ -169,6 +175,9 @@ class Patterning:
         return clusters, labels
     
     def characterize(self, clusters):
+        """
+        Characterizes all clusters
+        """
         arrs = [list(clusters.index), self.org_names]
         ind = pd.MultiIndex.from_product(arrs, names=['t', 'org'])
         cols = ['num_clusters', 'area_cluster', 'num_agents', 'density', 'asp_ratio']
@@ -267,6 +276,9 @@ class Patterning:
         return characteristics
 
     def plot_distr(self, chars):
+        """
+        Plots the distributions of the characteristics. 
+        """
         try: 
             summ_chars = {}
             summ_chars['num_clusters'] = chars.groupby(level='org')['num_clusters'].apply(list)
@@ -311,6 +323,9 @@ class Patterning:
             print(f"Did not make characteristics plots because there are no clusters.")
 
     def plot_concentrations(self):
+        """
+        Plots the concentrations of the concentrations for each time t. 
+        """
         for org in self.org_names:
             vmin = 0
             vmax = self.results[org].map(np.max).max()
@@ -324,6 +339,9 @@ class Patterning:
                 plt.close()
 
     def plot_cluster(self, labels, org, t):
+        """
+        Plots the clusters for organism org at time t. 
+        """
         if labels.max() > 0:
             fig, ax = plt.subplots()
             plt.imshow(self.results.loc[t, org], cmap="Greens")
@@ -354,6 +372,9 @@ class Patterning:
         return moving_avg
 
     def plot_mva(self, window, data, title, ylabel, name, zeros=True):
+        """
+        Plots the moving averages of the characteristics. 
+        """
         fig, ax = plt.subplots()
         data = data.unstack(level=1)
         data_mva = self.moving_avg(data, window)
@@ -388,17 +409,10 @@ class Patterning:
         plt.close()
 
     def plot_characteristics_mva(self, chars):
+        """
+        Plots all characteristics with moving average.
+        """
         window = 7
-
-        # cols = ['area_mean', 'area_mode', 'area_std', 
-        #         'num_agents_mean', 'num_agents_mode', 'num_agents_std', 
-        #         'density_mean', 'density_mode', 'density_std']
-        # titles = ['Mean area', 'Mode area', 'Standard deviation area', 
-        #             'Mean number of agents', 'Mode number of agents', 'Standard deviation number of agents', 
-        #             'Mean density', 'Mode density', 'Standard deviation density']
-        # ylabels = ['Grid cells', 'Grid cells', 'Grid cells', 
-        #             'Number of agents', 'Number of agents', 'Number of agents',
-        #             'Density', 'Density', 'Density']
 
         cols = ['area_mode', 'num_agents_mode', 'density_mode', 'asp_ratio_mode', 'num_clusters']
         titles = ['Mode area', 'Mode number of agents', 'Mode density', 'Mode aspect ratio', 'Number of clusters']
@@ -406,12 +420,7 @@ class Patterning:
         names = cols
 
         for i in range(len(cols)):
-            # for z in [True, False]:
             data = chars[cols[i]]
-            # if '0.2' in self.path and 'initrandom' in self.path:
-            #     legend = True
-            # else:
-            #     legend = False
             self.plot_mva(window=window, data=data, title=titles[i], ylabel=ylabels[i], name=names[i], zeros=True)
 
     def run(self):
@@ -429,105 +438,3 @@ res = pd.read_pickle('../Results_cluster/figures/results.pkl')
 p = Patterning(res, path, plot_clusters=False, plot_distributions=False, plot_conc=False, plot_characteristics=False, 
                cutoff=10)
 p.run()
-        
-
-
-# start = time()
-# path = "results/runs_vip/smaller_runs/res_50x50_365steps_initclusters_seedsom0_seedinit10_cimatrix0.8"
-# res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
-#                cutoff=10)
-# p.run()
-# print(f"Dim: 50 x 50. \n " +
-#       f"Finished in {round(time() - start, 2)} seconds!\n")
-
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
-#                cutoff=5)
-# p.run()
-# print(f"Dim: 50 x 50. \n " +
-#       f"Finished in {round(time() - start, 2)} seconds!\n")
-
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
-#                cutoff=10)
-# p.run()
-# print(f"Dim: 50 x 50. \n " +
-#       f"Finished in {round(time() - start, 2)} seconds!\n")
-# # uniformity check orig: 62 sec
-
-
-
-
-# start = time()
-# path = "results/runs_vip/res_100x100_365steps_initclusters_seedsom0_seedinit1"
-# res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=True, plot_characteristics=True, 
-#                cutoff=10)
-# p.run()
-# print(f"Dim: 100 x 100. \n " +
-#       f"Finished in {round(time() - start, 2)} seconds!")
-
-# start = time()
-# path = "results/runs_vip/res_100x100_365steps_initrandom_seedsom0_seedinit1"
-# res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
-#                cutoff=5)
-# p.run()
-# print(f"Dim: 100 x 100. \n " +
-#       f"Finished in {round(time() - start, 2)} seconds!")
-
-# start = time()
-# path = "results/runs_vip/res_100x100_365steps_initrandom_seedsom0_seedinit1"
-# res = pd.read_pickle(f"{path}/results.pkl")
-# p = Patterning(res, path, plot_clusters=True, plot_distributions=True, plot_conc=False, plot_characteristics=True, 
-#                cutoff=10)
-# p.run()
-# print(f"Dim: 100 x 100. \n " +
-#       f"Finished in {round(time() - start, 2)} seconds!")
-
-# TODO: IMPLEMENT CSR SOMETHING --> nothing works ugh
-# TODO: TOMORROW: 
-#       Maybe some runs with bigger dimensions?
-
-
-# for cutoff in [5]:
-#     start = time()
-#     path = "results/runs_vip/res_400x400_100steps_initclusters_seedsom0_seedinit1"
-#     res = pd.read_pickle(f"{path}/results.pkl")
-#     p = Patterning(res, path, plot_clusters=True, plot_distributions=False, plot_conc=True, plot_characteristics=True, 
-#                 cutoff=cutoff)
-#     p.run()
-#     print(f"Finished in {round(time() - start, 2)} seconds!")
-
-
-
-# def create_i_matrix(c, noise=False):
-#     network = pd.read_csv('data/trophic_network.csv', index_col=0)
-#     org_names = network.index.to_list()
-
-#     preds = np.sum(network, axis=1).values
-#     preds[preds==0] = 1
-#     preds = np.multiply(network, 1/preds[:, np.newaxis]) * c
-
-#     prey = np.sum(network, axis=0).values
-#     prey[prey==0] = 1
-#     prey = np.multiply(network.T, 1/prey[:, np.newaxis]).T * -1
-
-#     i_matrix = (preds + prey.T) 
-
-#     if noise: 
-#         rand_matrix = np.random.normal(loc=0, scale=0.1, size=i_matrix.shape)
-#         rand_matrix[i_matrix == 0] = 0
-#         i_matrix += rand_matrix
-    
-#     mu = i_matrix.mean().mean()
-#     return i_matrix.values, org_names, mu
-
-# init = "clusters"
-# dim = [100, 100]
-# max_t = 100
-# i_matrix, org_names, mu = create_i_matrix(0.8)
-
-# sim = Simulation.Simulation(dim=dim, max_t=max_t, save=f"{path}_test",
-#                             seed_som=0, seed_init=1, spread_conc=init, 
-#                             interaction_matrix=i_matrix)
-# results, results_summed, p = sim.run()
