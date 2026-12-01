@@ -5,6 +5,7 @@ import shutil
 import Grid
 import Organism
 import numpy as np
+from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression
@@ -80,6 +81,9 @@ class Simulation:
         return matrix
 
     def create_i_matrix(self):
+        """
+        Creates interaction matrix. 
+        """
         path = "data/trophic_network.csv"
         network = pd.read_csv(path, index_col=0)
         network = network[self.org_names].loc[self.org_names]
@@ -112,6 +116,9 @@ class Simulation:
         return trophic_network
     
     def get_org_names(self, orgs):
+        """
+        Returns the organism names. 
+        """
         if orgs is None:
             path = "data/trophic_network.csv"
             network = pd.read_csv(path, index_col=0)
@@ -535,16 +542,31 @@ class Simulation:
             data = res_summed[org]
             plt.plot(res_summed.index * self.step_size, data, label=org)
 
-        plt.xlabel('t')
-        plt.ylabel('Total biomass')
-        plt.title(
-            f"Total biomass over time")
-        plt.legend()
+        plt.xlabel('Days', fontsize=12)
+        plt.ylabel('Total biomass', fontsize=12)
+        plt.legend(fontsize=14)
         plt.grid(True)
         plt.tight_layout()
         if self.save:
             plt.savefig(f"{path}/summed.png")
         plt.close()
+
+    def plot_grid(self, res, path):
+        Path(path + "/figures").mkdir(parents=True, exist_ok=True)
+
+        for org in self.org_names:
+            vmin = 0
+            vmax = res[org].map(np.max).max()
+            Path(path + f"/figures/{org}").mkdir(parents=True, exist_ok=True)
+            for t in range(self.max_t):
+                fig,ax = plt.subplots()
+                plt.imshow(res.loc[t, org], vmin=vmin, vmax=vmax, cmap="Greens")
+                ax.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
+                ax.tick_params(axis='y', which='both', left=False, right=False, labelleft=False)
+                plt.title(f"{org}, t={t}")
+                fig.savefig(f"{path}/figures/{org}/t={t}", bbox_inches='tight')
+                plt.close()
+
 
     def save_results(self, result, result_summed, path):
         """
@@ -573,8 +595,11 @@ class Simulation:
         
         :param path: folder in which metadata is saved. 
         """
-        i = np.where(np.array(self.org_names) == "mites_omni")[0]
-        growth_rate_mites = self.growth_rate[i][0]
+        if 'mites_omni' in self.org_names:
+            i = np.where(np.array(self.org_names) == "mites_omni")[0]
+            growth_rate_mites = self.growth_rate[i][0]
+        else: 
+            growth_rate_mites = "---"
 
         f = open(f"{path}/metadata.txt", "w")
         i_matrix = pd.DataFrame(self.interaction_matrix, columns=self.org_names, 
@@ -661,6 +686,7 @@ class Simulation:
             os.makedirs(path)
             self.save_metadata(path, runtime, finished_running)
             self.plot_summed(result_summed, path)
+            self.plot_grid(result, path)
         # self.plot_gif(result, path)
         # self.plot_spatiotemporal(result)
         if self.save:
@@ -670,9 +696,10 @@ class Simulation:
             return result, result_summed
 
 # dt = 1
-# np.random.seed(0)
-# sim = Simulation(dim=[20,20], 
+# np.random.seed(1)
+# orgs = ['SOM', 'fungi', 'springtails']
+# sim = Simulation(dim=[1,1], 
 #                     gram_per_cell=1/8, max_t=int(365/dt), solver="RK4",
 #                     model="reaction_diffusion", step_size=dt, spread_conc="random",
-#                     taxis=True, normalize=False, sprinkle_amount=0.0001, save=True)
+#                     taxis=False, sprinkle_amount=0.0001, save=True, organisms=orgs)
 # sim.run()

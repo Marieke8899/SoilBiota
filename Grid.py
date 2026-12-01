@@ -114,7 +114,7 @@ class Grid:
         rand_x = np.random.randint(self.dim[0], size=2)
         rand_y = np.random.randint(self.dim[1], size=2)
         conc_org[rand_x, rand_y] = total_conc / 2
-        return None
+        return conc_org
 
     def init_split(self, avg):
         """
@@ -211,7 +211,7 @@ class Grid:
                 print(org, " is not in the data!")
                 exit()
 
-            if org == "SOM":
+            if org == "SOM" or org == "prey" or org == "predator":
                 conc_org = self.init_uniform(avg)
 
             # RANDOM INITIALIZATION

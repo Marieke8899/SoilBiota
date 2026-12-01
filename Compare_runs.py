@@ -7,10 +7,12 @@ import matplotlib.colors as mcolors
 import time
 import scipy.stats as stats
 from matplotlib.widgets import Slider
-
-
 import warnings
 warnings.filterwarnings("ignore")
+
+"""
+ALL SENSITIVITY ANALYSES
+"""
 
 def MSE_results_summed_dt(data):
     """
@@ -102,6 +104,9 @@ def RMSE_results(data, comp=0):
     return rel_diffs
 
 def plot_diffs(diff, name, title):
+    """
+    Plots the differences in concentration. 
+    """
     if isinstance(diff, pd.DataFrame):
         for k in diff.keys():
             if 'ax' not in locals():
@@ -121,11 +126,10 @@ def plot_diffs_init(diff, name, color=None):
     if isinstance(diff, pd.DataFrame):
         for k in diff.keys():
             diff[k].plot(ax=ax, color=color, alpha=0.6)
-    ax.ticklabel_format(style='sci', axis='y', scilimits=(0, 0))
-    plt.title("MSE")
-    plt.xlabel("Days")
-    plt.ylabel("MSE")
-    plt.savefig(f"results/sensitivity_analysis/figures_sa/{name}")
+    ax.ticklabel_format(style='sci', axis='y', scilimits=(0, 0), fontsize=12)
+    plt.xlabel("Days", fontsize=14)
+    plt.ylabel("MSE", fontsize=14)
+    fig.savefig(f"results/sensitivity_analysis/figures_sa/{name}")
     plt.close()
 
 def plot_RMSE(res, name, title):
